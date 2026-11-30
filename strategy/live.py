@@ -449,6 +449,25 @@ def checks_html(chk):
     return "".join(out)
 
 
+def exits_html(side, entry, stop, stop0, R, to_stop):
+    """持倉時的停利／停損點位（v3 出場規則）：
+    還沒保本 → 停損＝目前停損；停利還沒啟動，收盤到 進場 ± 1R 先保本，之後「最高/最低收盤 ∓ 5 ATR」移動停利。
+    已保本（停損已在進場價的有利側）→ 這條線就是停利，不會再虧；停損欄改寫「已保本」。"""
+    hit = "跌到" if side > 0 else "漲到"
+    lock = (stop - entry) * side
+    if lock >= 0:
+        tp = (f'<div class="ex tp"><span>停利（移動）</span><b>{stop:,}</b>'
+              f'<em>{"跌回" if side > 0 else "漲回"}這裡出場・鎖住 +{lock:,} 點（{lock / R:+.1f}R）・距現價 {to_stop:,} 點</em></div>')
+        sl = f'<div class="ex sl off"><span>停損</span><b>已保本</b><em>不會虧了（原停損 {stop0:,}）</em></div>'
+    else:
+        be_at = entry + R * side
+        tp = (f'<div class="ex tp off"><span>停利（還沒啟動）</span><b>{be_at:,}</b>'
+              f'<em>收盤到這裡先把停損移到進場價保本，之後移動停利</em></div>')
+        sl = (f'<div class="ex sl"><span>停損</span><b>{stop:,}</b>'
+              f'<em>{hit}這裡出場・虧 {-lock:,} 點（-1R）・距現價 {to_stop:,} 點</em></div>')
+    return f'<div class="exits">{tp}{sl}</div>'
+
+
 def strat_card(name, sub, s, prev_gen_txt=""):
     pos, sig = s["pos"], s["sig"]
     bar_txt = (f"最後一根 60 分K：{s['bar'][5:]} 起{'，形成中（' + s['bar_end'] + ' 收）' if s['forming'] else '，已收完'}")
@@ -458,11 +477,9 @@ def strat_card(name, sub, s, prev_gen_txt=""):
         p = pos
         be_txt = "已保本" if p["be"] else f"收盤到 {p['be_at']:,} 就把停損移到進場價（保本）"
         pend = f'<p class="alert">⚠ {esc(p["pending_exit"])}{"（以現價計，收K時再確認）" if s["forming"] else ""}</p>' if p.get("pending_exit") else ""
-        body = f"""{pend}<div class="kv">
+        body = f"""{pend}{exits_html(1 if p['side'] == '多' else -1, p['entry'], p['stop'], p['stop0'], p['R'], p['to_stop'])}<div class="kv">
 <div><span>進場</span><b>{p['entry']:,}</b><em>{p['entry_t'][5:]}・{esc(p['kind'])}</em></div>
-<div><span>目前停損</span><b>{p['stop']:,}</b><em>距現價 {p['to_stop']:,} 點</em></div>
 <div><span>未實現</span><b>{money(p['pts'])} 點</b><em>{money(p['twd'])} 元（1 口微台）</em></div>
-<div><span>初始停損</span><b>{p['stop0']:,}</b><em>風險 {p['R']:,} 點</em></div>
 </div><p class="note">{esc(be_txt)}。{esc(p['trail_note'])}。</p>"""
     else:
         status = '<span class="state flat">空手</span>'
@@ -549,6 +566,14 @@ h1 {{ font-size:20px; margin:0; }} h2 {{ font-size:17px; margin:0; }} h3 {{ font
 .kv > div > span {{ display:block; font-size:12px; color:var(--muted); }}
 .kv b {{ display:block; font-size:19px; font-weight:600; font-variant-numeric:tabular-nums; }}
 .kv em {{ display:block; font-style:normal; font-size:12px; color:var(--muted); }}
+.exits {{ display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:10px 0 4px; }}
+.exits .ex {{ border:2px solid var(--line); border-radius:8px; padding:8px 10px; }}
+.exits .ex > span {{ display:block; font-size:13px; font-weight:600; }}
+.exits .ex b {{ display:block; font-size:24px; font-weight:700; font-variant-numeric:tabular-nums; }}
+.exits .ex em {{ display:block; font-style:normal; font-size:12px; color:var(--muted); }}
+.exits .tp {{ border-color:var(--up); }} .exits .tp > span, .exits .tp b {{ color:var(--up); }}
+.exits .sl {{ border-color:var(--dn); }} .exits .sl > span, .exits .sl b {{ color:var(--dn); }}
+.exits .off {{ border-style:dashed; }} .exits .off b {{ font-size:19px; }}
 .alert {{ background:var(--warnbg); color:var(--warn); border-radius:8px; padding:8px 10px; margin:8px 0; font-size:14px; }}
 .alert.sig {{ background:var(--sigbg); color:var(--accent); font-weight:600; }}
 .lv {{ font-size:12.5px; color:var(--muted); border-top:1px dashed var(--line); padding-top:8px; margin:10px 0 0; font-variant-numeric:tabular-nums; }}
