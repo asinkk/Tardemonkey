@@ -68,26 +68,10 @@
     var out = [], open = false, list = false;
     var closeList = function () { if (list) { out.push('</ul>'); list = false; } };
     var closeSide = function () { closeList(); if (open) { out.push('</details>'); open = false; } };
-    var sub = 0, posHead = null, pos = null;
-    var side = cls === 'short' ? -1 : 1;
+    var sub = 0;
     sec.forEach(function (r) {
       if (blank(r)) { closeSide(); return; }
-      var c0 = cell(r, 0), c1 = cell(r, 1), rest;
-      // 持倉：表頭「進場／目前停損／未實現…」→ 數值列 → 「進場時間・型態／距現價」，排成停利停損卡＋小表
-      if (c0 === '進場' && c1 === '目前停損') { posHead = r; return; }
-      if (posHead && !pos) {
-        pos = {entry: num(c0), stop: num(c1), pts: cell(r, 2), twd: cell(r, 3), stop0: num(cell(r, 4)), R: num(cell(r, 5))};
-        return;
-      }
-      if (pos && !pos.done) {
-        pos.done = true;
-        var toStop = num(c1), kind = c0;
-        out.push(exitsHtml(side, pos.entry, pos.stop, pos.stop0, pos.R, isNaN(toStop) ? null : toStop) +
-          '<div class="kv"><div><span>進場</span><b>' + fmt(pos.entry) + '</b><em>' + esc(kind) + '</em></div>' +
-          '<div><span>未實現</span><b>' + signed(pos.pts) + ' 點</b><em>' + signed(pos.twd) + ' 元（1 口微台）</em></div></div>');
-        return;
-      }
-      rest = r.slice(1).map(String).map(function (s) { return s.trim(); }).filter(Boolean);
+      var c0 = cell(r, 0), c1 = cell(r, 1), rest = r.slice(1).map(String).map(function (s) { return s.trim(); }).filter(Boolean);
       if (/^[✓✗]$/.test(c0)) {
         if (!list) { out.push('<ul class="ck">'); list = true; }
         out.push('<li class="' + (c0 === '✓' ? 'ok' : 'no') + '"><span class="mk">' + c0 + '</span><span>' + esc(c1) + '</span><span class="dt">' + esc(r.slice(2).map(String).filter(function (s) { return s.trim(); }).join(' ')) + '</span></li>');
@@ -116,22 +100,6 @@
     var sub0 = out.length && /^<p class="sub">/.test(out[0]) ? out.shift() : '';
     return '<section class="card"><div class="ch"><div><h2>' + esc(cell(head, 0).replace(/^v3・60 分K$/, 'v3・60 分K（限時段）')) + '</h2>' + sub0 +
       '</div><span class="state ' + cls + '">' + esc(st) + '</span></div>' + out.join('') + '</section>';
-  }
-  var num = function (s) { return Number(String(s).replace(/[^\d.\-−]/g, '').replace('−', '-')); };
-  var fmt = function (v) { return Math.round(v).toLocaleString('en-US'); };
-  // v3 出場規則：還沒保本 → 停損＝目前停損，收盤到 進場 ± 1R 先保本，之後「最高/最低收盤 ∓ 5 ATR」移動停利。
-  // 已保本（停損在進場價的有利側）→ 這條線就是停利，不會再虧。
-  function exitsHtml(side, entry, stop, stop0, R, toStop) {
-    var lock = (stop - entry) * side, dist = toStop == null ? '' : '・距現價 ' + fmt(toStop) + ' 點', tp, sl;
-    if (lock >= 0) {
-      tp = '<div class="ex tp"><span>停利（移動）</span><b>' + fmt(stop) + '</b><em>' + (side > 0 ? '跌回' : '漲回') + '這裡出場・鎖住 +' + fmt(lock) + ' 點' +
-        (R > 0 ? '（+' + (lock / R).toFixed(1) + 'R）' : '') + dist + '</em></div>';
-      sl = '<div class="ex sl off"><span>停損</span><b>已保本</b><em>不會虧了' + (stop0 ? '（原停損 ' + fmt(stop0) + '）' : '') + '</em></div>';
-    } else {
-      tp = '<div class="ex tp off"><span>停利（還沒啟動）</span><b>' + fmt(entry + R * side) + '</b><em>收盤到這裡先把停損移到進場價保本，之後移動停利</em></div>';
-      sl = '<div class="ex sl"><span>停損</span><b>' + fmt(stop) + '</b><em>' + (side > 0 ? '跌到' : '漲到') + '這裡出場・虧 ' + fmt(-lock) + ' 點（-1R）' + dist + '</em></div>';
-    }
-    return '<div class="exits">' + tp + sl + '</div>';
   }
   function v3Record(rows) {
     var a = findRow(rows, /^v3 模擬交易紀錄/);
