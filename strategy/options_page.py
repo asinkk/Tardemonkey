@@ -62,6 +62,17 @@ tr.open td { font-weight:600; }
 a { color:var(--accent); }
 ul.rules { margin:6px 0 0; padding-left:20px; font-size:13.5px; }
 footer { margin:20px 0 40px; }
+.calc .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px 12px; margin:8px 0; }
+.calc .grid2 label { display:flex; flex-direction:column; gap:2px; font-size:12.5px; color:var(--muted); }
+.calc .grid2 input, .calc .grid2 select, .calc .from select { font:inherit; font-size:15px; padding:4px 6px; border:1px solid var(--line); border-radius:6px;
+  background:var(--bg); color:var(--fg); width:100%; min-width:0; }
+.calc .from { display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:13px; color:var(--muted); }
+.calc .from select { width:auto; max-width:100%; font-size:14px; }
+.calc .tiles b.big { font-size:20px; }
+.calc .verdict { border-radius:8px; padding:8px 12px; font-size:13.5px; margin:8px 0 0; background:var(--sigbg); }
+.calc .verdict.bad { background:var(--warnbg); color:var(--warn); }
+.calc .err { color:var(--up); font-size:13.5px; margin:8px 0; }
+.calc table.sc td:first-child { white-space:normal; }
 """
 
 JS = r"""
@@ -292,6 +303,163 @@ draw();
 """
 
 
+CALC_JS = r"""
+// ---------- 買進前風險計算器（Black-76，期貨當標的、利率 0）：全部在瀏覽器算，GitHub 版和本機版都能用 ----------
+(function () {
+  const $ = (s) => document.querySelector(s);
+  const D = JSON.parse(document.getElementById('data').textContent);
+  const fmt = (v, d = 1) => Number(v).toLocaleString('zh-Hant', {minimumFractionDigits: 0, maximumFractionDigits: d});
+  const pct = (v, d = 0) => (v * 100).toFixed(d) + '%';
+  const sg = (v, d = 0) => { const r = Number(v.toFixed(d)); return (r > 0 ? '+' : '') + fmt(r === 0 ? 0 : r, d); };
+  const col = (v, t) => `<span class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${t}</span>`;
+  const store = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+  const load = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+
+  // 常態分配（Abramowitz-Stegun 7.1.26，誤差 < 1e-7）
+  const pdf = (x) => Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI);
+  function cdf(x) {
+    const t = 1 / (1 + .3275911 * Math.abs(x) / Math.SQRT2);
+    const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - .284496736) * t + .254829592) * t * Math.exp(-x * x / 2);
+    return x >= 0 ? (1 + y) / 2 : (1 - y) / 2;
+  }
+  function price(cp, F, K, T, v) {
+    if (T <= 0 || v <= 0) return Math.max(0, cp === 'C' ? F - K : K - F);
+    const s = v * Math.sqrt(T), d1 = (Math.log(F / K) + s * s / 2) / s, d2 = d1 - s;
+    return cp === 'C' ? F * cdf(d1) - K * cdf(d2) : K * cdf(-d2) - F * cdf(-d1);
+  }
+  function greeks(cp, F, K, T, v) {
+    const s = v * Math.sqrt(T), d1 = (Math.log(F / K) + s * s / 2) / s, d2 = d1 - s;
+    return {delta: cp === 'C' ? cdf(d1) : cdf(d1) - 1, vega: F * pdf(d1) * Math.sqrt(T) / 100,
+            theta: -F * pdf(d1) * v / (2 * Math.sqrt(T)) / 365, gamma: pdf(d1) / (F * s), itm: cp === 'C' ? cdf(d2) : cdf(-d2)};
+  }
+  // 機率：到期時期貨（≈結算價）在 X 之上（C）或之下（P），用 IV 當波動率
+  const probBeyond = (cp, F, X, T, v) => {
+    if (X <= 0) return cp === 'C' ? 1 : 0;
+    const s = v * Math.sqrt(T), d2 = (Math.log(F / X) - s * s / 2) / s;
+    return cp === 'C' ? cdf(d2) : cdf(-d2);
+  };
+  function impliedVol(cp, F, K, T, P) {
+    const intr = Math.max(0, cp === 'C' ? F - K : K - F);
+    if (P <= intr) return {err: `權利金 ${fmt(P)} 低於內含價值 ${fmt(intr)}，算不出隱含波動率（檢查期貨價或權利金）。`};
+    let lo = .005, hi = 5;
+    if (price(cp, F, K, T, hi) < P) return {err: '權利金高得不合理（隱含波動率超過 500%），請檢查輸入。'};
+    for (let i = 0; i < 100; i++) { const m = (lo + hi) / 2; if (price(cp, F, K, T, m) > P) hi = m; else lo = m; }
+    return {iv: (lo + hi) / 2};
+  }
+
+  // 下一個到期：週三或週五 13:30（台北）
+  function nextExpiry() {
+    const d = new Date();
+    for (let i = 0; i < 8; i++) {
+      const e = new Date(d.getFullYear(), d.getMonth(), d.getDate() + i, 13, 30);
+      if ((e.getDay() === 3 || e.getDay() === 5) && e > d) return e;
+    }
+    return new Date(d.getTime() + 2 * 864e5);
+  }
+  const toLocal = (dt) => { const z = (n) => String(n).padStart(2, '0');
+    return `${dt.getFullYear()}-${z(dt.getMonth() + 1)}-${z(dt.getDate())}T${z(dt.getHours())}:${z(dt.getMinutes())}`; };
+
+  // 期貨價：先用本機版／GitHub 的 live.json，試算表資料到了再換（使用者自己改過就不動）
+  let futTyped = false;
+  window.calcSetFut = function (v, src) {
+    v = Number(String(v).replace(/,/g, ''));
+    if (!(v > 1000) || futTyped) return;
+    $('#c-fut').value = v;
+    $('#c-futsrc').textContent = `期貨價自動帶入（${src}），可自己改成當下報價`;
+    calc();
+  };
+  fetch('live.json', {cache: 'no-store'}).then((r) => r.ok ? r.json() : null).then((j) => {
+    if (j && j.last_price) window.calcSetFut(j.last_price, `台指期 ${j.generated}`);
+  }).catch(() => {});
+
+  // 「從訊號帶入」：持倉中的週選＋最近幾筆，同一檔只列一次
+  function fillFrom() {
+    const seen = {}, list = [];
+    for (const x of [...D.trades].reverse()) {
+      const k = x.code + x.strike + x.cp;
+      if (seen[k] || new Date(x.exp_t.replace(' ', 'T')) < new Date()) continue;
+      seen[k] = 1; list.push(x);
+      if (list.length >= 8) break;
+    }
+    $('#c-from').innerHTML = '<option value="">自己輸入</option>' + list.map((x, i) =>
+      `<option value="${i}">${x.code.slice(4)} ${fmt(x.strike, 0)}${x.cp}・現價 ${fmt(x.last)}</option>`).join('');
+    $('#c-from').onchange = () => {
+      const x = list[Number($('#c-from').value)];
+      if (!x || $('#c-from').value === '') return;
+      $('#c-cp').value = x.cp; $('#c-k').value = x.strike;
+      $('#c-p').value = (x.quote && x.quote.ask) || x.last || x.entry;
+      $('#c-exp').value = x.exp_t.slice(0, 16).replace(' ', 'T');
+      calc();
+    };
+  }
+  window.calcRefresh = function (trades) { if (trades) D.trades = trades; fillFrom(); };
+
+  function calc() {
+    const cp = $('#c-cp').value, F = Number($('#c-fut').value), K = Number($('#c-k').value), P = Number($('#c-p').value);
+    const exp = new Date($('#c-exp').value), now = new Date(), cost = Number($('#c-cost').value) || 0, pt = D.rules.point || 50;
+    store('calc', JSON.stringify({cp, K, P, exp: $('#c-exp').value, cost}));
+    const out = $('#c-out');
+    if (!(F > 0 && K > 0 && P > 0)) { out.innerHTML = '<p class="note">填好期貨價、履約價、權利金就會算。</p>'; return; }
+    const T = (exp - now) / (365 * 864e5);
+    if (!(T > 0)) { out.innerHTML = '<p class="err">到期時間已經過了。</p>'; return; }
+    const r = impliedVol(cp, F, K, T, P);
+    if (r.err) { out.innerHTML = `<p class="err">${r.err}</p>`; return; }
+    const v = r.iv, g = greeks(cp, F, K, T, v), days = T * 365, up = cp === 'C' ? 1 : -1;
+    const sig = F * v * Math.sqrt(T), be = K + up * (P + cost), need = be - F;
+    const pBE = probBeyond(cp, F, be, T, v), sigK = Math.abs(K - F) / sig;
+    const p2x = probBeyond(cp, F, K + up * (2 * P + cost), T, v);
+    const left = days >= 2 ? fmt(days, 1) + ' 天' : fmt(days * 24, 1) + ' 小時';
+    // 情境：期貨變動 × 時間（IV 不變），另加一欄 IV 降 5 個百分點
+    const dt1 = Math.min(1 / 365, T), T1 = T - dt1, lab1 = T1 > 0 ? '1 天後' : '到期';
+    // 每天流失：直接算「期貨不動、過一天」權利金少多少（比瞬間 Theta 準，尤其快到期的深價外）
+    const thDay = price(cp, F, K, T1, v) - P, thPct = -thDay / P;
+    const moves = [-1, 0, 1, 2].map((k) => k * up);
+    const cell = (val) => `${fmt(val)}<br>${col(val - P, sg((val - P) / P * 100) + '%')}`;
+    const rows = moves.map((k) => {
+      const F2 = F + k * sig, lbl = k === 0 ? '不動' : `${k > 0 ? '漲' : '跌'} ${Math.abs(k)}σ`;
+      return `<tr><td>${lbl}<br><span class="note">${fmt(F2, 0)}</span></td><td>${cell(price(cp, F2, K, T, v))}</td>
+        <td>${cell(price(cp, F2, K, T1, v))}</td><td>${T1 > 0 ? cell(price(cp, F2, K, T1, Math.max(.01, v - .05))) : '—'}</td>
+        <td>${cell(price(cp, F2, K, 0, v))}</td></tr>`;
+    }).join('');
+
+    const warn = [];
+    if (pBE < .1) warn.push(`到期要${up > 0 ? '漲' : '跌'}過 ${fmt(be, 0)}（${sg(need, 0)} 點、${(Math.abs(need) / sig).toFixed(1)} 個標準差）才不賠，照現在的 IV 這個機率只有約 ${pct(pBE, 1)}`);
+    if (thPct > .2) warn.push(`期貨不動的話${T1 > 0 ? '一天' : '到到期'}就流失 ${fmt(-thDay)} 點，占權利金 ${pct(thPct)}`);
+    if (Math.abs(g.delta) < .15) warn.push(`Delta 只有 ${Math.abs(g.delta).toFixed(2)}：期貨${up > 0 ? '漲' : '跌'} 100 點，它大約只漲 ${fmt(Math.abs(g.delta) * 100)} 點，很容易被時間價值和 IV 下降吃掉`);
+    const verdict = warn.length
+      ? `<p class="verdict bad">⚠ ${warn.join('；')}。這種檔是在買「短時間大行情」，沒有馬上噴就會一路縮水。</p>`
+      : `<p class="verdict">到期損益兩平的機率約 ${pct(pBE)}，時間價值流失與 Delta 都不算極端。仍要留意 IV 回落的風險。</p>`;
+
+    out.innerHTML = `<div class="tiles">
+      <div><span>隱含波動率 IV</span><b class="big">${pct(v, 1)}</b><em>市場替這檔訂的年化波動率</em></div>
+      <div><span>剩下時間</span><b>${left}</b><em>算到 ${$('#c-exp').value.replace('T', ' ')}</em></div>
+      <div><span>Delta</span><b>${g.delta.toFixed(3)}</b><em>期貨${up > 0 ? '漲' : '跌'} 100 點 ≈ ${sg(Math.abs(g.delta) * 100, 1)} 點</em></div>
+      <div><span>Theta（${T1 > 0 ? '每天' : '到到期'}）</span><b class="dn">${fmt(thDay, 1)}</b><em>點，期貨不動就流失權利金 ${pct(thPct)}（${fmt(-thDay * pt, 0)} 元／口）</em></div>
+      <div><span>Vega（IV 每降 1%）</span><b class="dn">−${fmt(g.vega, 1)}</b><em>點；IV 降 5% 約 −${fmt(Math.min(P, g.vega * 5), 1)} 點</em></div>
+      <div><span>到期損益兩平</span><b>${fmt(be, 0)}</b><em>期貨要${up > 0 ? '漲' : '跌'} ${fmt(Math.abs(need), 0)} 點（${pct(Math.abs(need) / F, 1)}）${cost ? `，含成本 ${fmt(cost)} 點` : ''}</em></div>
+      <div><span>到期前 1σ 波動</span><b>±${fmt(sig, 0)}</b><em>點：${fmt(F - sig, 0)}～${fmt(F + sig, 0)}（約 68% 機率在內）</em></div>
+      <div><span>到期變價內機率</span><b>${pct(g.itm, 1)}</b><em>履約價離現價 ${sigK.toFixed(1)}σ</em></div>
+      <div><span>到期賺錢機率</span><b>${pct(pBE, 1)}</b><em>過損益兩平；賺 1 倍以上 ${pct(p2x, 1)}</em></div>
+    </div>${verdict}
+    <h3>情境試算：每口權利金會變多少（1σ＝${fmt(sig, 0)} 點；IV 不變，除了第四欄）</h3>
+    <div class="scroll"><table class="sc"><thead><tr><th>期貨</th><th>馬上</th><th>${lab1}</th><th>${lab1}・IV 降 5%</th><th>到期</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>`;
+  }
+
+  // 初始值：上次填的 → 持倉中的週選 → 下一個到期
+  $('#c-exp').value = toLocal(nextExpiry());
+  try { const c = JSON.parse(load('calc') || 'null');
+    if (c) { $('#c-cp').value = c.cp || 'C'; if (c.K) $('#c-k').value = c.K; if (c.P) $('#c-p').value = c.P;
+      if (c.exp && new Date(c.exp) > new Date()) $('#c-exp').value = c.exp; if (c.cost != null) $('#c-cost').value = c.cost; }
+  } catch (e) {}
+  fillFrom();
+  $('#c-fut').addEventListener('input', () => { futTyped = true; $('#c-futsrc').textContent = '用你填的期貨價'; });
+  for (const el of document.querySelectorAll('#calc input, #calc select:not(#c-from)')) el.addEventListener('input', calc);
+  calc();
+})();
+"""
+
+
 def render(d, now):
     r = d["rules"]
     data = json.dumps(d, ensure_ascii=False, default=str).replace("</", "<\\/")
@@ -326,6 +494,22 @@ def render(d, now):
 <nav style="margin-bottom:0"><a href="live.html">← 即時訊號（期貨）</a><a href="trades.html">期貨成交紀錄</a></nav>
 <div id="banner"></div>
 <div id="open"></div>
+<section class="card calc" id="calc"><h2>買進前風險計算器</h2>
+<p class="note">輸入要買的那一檔，用 Black-Scholes（期貨版）反推隱含波動率，算出每天會流失多少、IV 回落會虧多少、要漲多少才賺錢、機率多高。全部在你的瀏覽器裡算。</p>
+<p class="from"><label for="c-from">從訊號帶入</label><select id="c-from"></select></p>
+<div class="grid2">
+<label>買權／賣權<select id="c-cp"><option value="C">買權 CALL</option><option value="P">賣權 PUT</option></select></label>
+<label>履約價<input id="c-k" type="number" step="50" inputmode="numeric" placeholder="例 43000"></label>
+<label>權利金（點）<input id="c-p" type="number" step="0.5" min="0" inputmode="decimal" placeholder="例 34.5"></label>
+<label>台指期價格<input id="c-fut" type="number" step="1" inputmode="numeric" placeholder="例 40587"></label>
+<label>到期時間<input id="c-exp" type="datetime-local"></label>
+<label>每口來回成本（點）<input id="c-cost" type="number" step="0.5" min="0" value="{r["cost"]:g}"></label>
+</div>
+<p class="note" id="c-futsrc">期貨價請填當下報價（近月台指期或小台）。</p>
+<div id="c-out"></div>
+<p class="note">怎麼看：IV 是用權利金反推的；機率是假設期貨照這個 IV 隨機波動（常態分配），真實行情常有跳空、大漲大跌比模型多，機率只能當量級參考。
+Theta、Vega 是「其他條件不變」下的一階估計，離到期越近、價外越深，變化越快。時間用日曆天算到到期時間，週選到期以加權指數結算，期貨和現貨有點價差。</p>
+</section>
 <section class="card"><h2>歷史紀錄</h2>
 <p class="note">每一筆 v3 進場訊號對應的週選交易，金額照上面填的口數計算。「回測」是規則定案前用逐筆成交回推的，「前測」是 {d["forward_start"]} 之後實際出現的訊號。</p>
 <div id="hist"></div></section>
@@ -345,6 +529,7 @@ def render(d, now):
 </main>
 <script id="data" type="application/json">{data}</script>
 <script>{JS}</script>
+<script>{CALC_JS}</script>
 <script src="sheet.js"></script>
 </body></html>
 """
