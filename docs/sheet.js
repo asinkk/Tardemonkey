@@ -184,6 +184,10 @@
     D.v3 = {pos: /持?多/.test(st) && !/空手/.test(st) ? '多' : /空/.test(st) && !/空手/.test(st) ? '空' : ''};
     if ($('#hdr-asof')) $('#hdr-asof').textContent = 'v3 60 分K（限時段）出訊號時買同方向週選・Google 試算表算於台北 ' + d.updated + '（' + ageText(d.updated) + '）・試算表用期交所即時 1 分K 追蹤';
     draw();
+    // 風險計算器：換上試算表的紀錄和期貨價
+    if (typeof calcRefresh === 'function') calcRefresh(D.trades);
+    var fut = cell((d.live || [])[0], 5);
+    if (fut && typeof calcSetFut === 'function') calcSetFut(fut, '試算表 ' + d.updated);
   }
 
   var RENDER = {live: renderLive, trades: renderTrades, options: renderOptions};
