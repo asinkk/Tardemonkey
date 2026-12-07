@@ -1,7 +1,7 @@
 // 網頁打開時去 Google 試算表抓最新資料（試算表的 Apps Script 每 15 分鐘自己跟期交所算 v3）。
 // 這樣 GitHub 不用每半小時 commit：網頁本身只有改版面時才推，資料都從試算表來。
-// 抓不到（網址沒設、Google 掛了、網路擋住）就保留網頁裡原本的內容，並標示資料時間。
-// 試算表比網頁裡的資料新才換上；本機排程剛推過、比試算表新的時候照用網頁的。
+// 資料只看 Google 試算表（GitHub 上的資料已不再更新）。抓不到時標示「試算表暫時抓不到」，
+// 過時提醒也只依試算表自己的計算時間判斷。
 (function () {
   'use strict';
   // 試算表「擴充功能 → Apps Script → 部署 → 網頁應用程式」的網址（.../exec）
@@ -9,8 +9,7 @@
   var REFRESH_MIN = 5;                 // 網頁開著的時候每 5 分鐘再抓一次
 
   var page = (document.querySelector('meta[name="tm-page"]') || {}).content || '';
-  var genMeta = document.querySelector('meta[name="tm-generated"]');
-  var pageGen = genMeta ? genMeta.content : '';
+  var lastUpdated = '';                // 上一次成功抓到的試算表時間
   var $ = function (s) { return document.querySelector(s); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); };
   var signed = function (s) {   // "+52,148 元" → 紅綠色
@@ -190,18 +189,16 @@
   function run() {
     if (!RENDER[page]) return;
     fetchSheet().then(function (d) {
-      if (!d.updated || (pageGen && d.updated < pageGen)) {
-        badge('資料：網頁內建（台北 ' + pageGen + '，比試算表新）');
-        if (page === 'live') staleCheck(pageGen, '這頁');
-        return;
-      }
+      if (!d.updated) throw new Error('試算表沒有計算時間');
       RENDER[page](d);
+      lastUpdated = d.updated;
       badge('資料來源：Google 試算表（試算表自己定時跟期交所抓資料計算，這頁每 ' + REFRESH_MIN + ' 分鐘重抓一次）');
     }).catch(function (e) {
-      badge('⚠ 試算表資料抓不到（' + e.message + '），顯示的是網頁內建的資料：台北 ' + (pageGen || '時間不明'), true);
-      if (page === 'live') staleCheck(pageGen, '這頁');
+      badge('⚠ Google 試算表暫時抓不到（' + e.message + '），' + (lastUpdated ? '顯示的是台北 ' + lastUpdated + ' 的試算表資料' : '下面還不是最新資料') + '，' + REFRESH_MIN + ' 分鐘後自動再試', true);
+      if (page === 'live' && lastUpdated) staleCheck(lastUpdated, '試算表');
     });
   }
+  if (RENDER[page]) badge('正在讀取 Google 試算表的最新資料…');
   run();
   setInterval(run, REFRESH_MIN * 6e4);
 })();
