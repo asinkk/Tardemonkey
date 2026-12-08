@@ -72,7 +72,7 @@ footer { margin:20px 0 40px; }
 </div>
 <footer>
 <p class="note">這頁打開時會去 Google 試算表抓最新結果（試算表的 Apps Script 定時自己跟期交所抓 1 分K、算 v3），網頁開著每 5 分鐘再抓一次，
-所以 GitHub 不用一直 commit。試算表抓不到時顯示網頁裡內建的資料，上方會標明資料時間。請看「資料到」時間，不要拿這頁當下單依據。
+資料只看 Google 試算表；上方會標明試算表計算時間。請看「資料到」時間，不要拿這頁當下單依據。
 每次計算都從頭重算 K 棒、部位與停損，所以中間漏跑幾次不會漏掉 K 棒，也不會漏掉停損。</p>
 <p class="note">「形成中」表示那根 K 還沒收完，條件是用現價先算，收K前都可能變。訊號要等 60 分K 收完、下一根開盤才進場。
 試算：本金 20 萬、1 口微台（每點 10 元）、每次下單 25 元；R 是以初始停損點數為 1 的倍數。</p>
@@ -83,18 +83,20 @@ footer { margin:20px 0 40px; }
 </main>
 <script>
 (function () {
-  // 用看網頁的人的時鐘算這頁多久沒更新；交易時段超過 45 分鐘就提醒（GitHub 排程延遲或漏跑）
+  // 網路版（GitHub Pages）資料只看 Google 試算表，過時提醒由 sheet.js 依試算表時間判斷；
+  // 這段只給本機版（localhost）用：交易時段本機超過 45 分鐘沒重算就提醒
   var gen = new Date("2026-11-28T00:54:00+08:00"), now = new Date();
   var m = Math.round((now - gen) / 60000);
   var age = document.getElementById("age");
   if (age) age.textContent = m < 1 ? "剛剛" : m < 120 ? m + " 分鐘前" : Math.round(m / 60) + " 小時前";
+  if (!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return;
   var tp = new Date(now.getTime() + (now.getTimezoneOffset() + 480) * 60000);
   var wd = tp.getDay(), mins = tp.getHours() * 60 + tp.getMinutes();
   var open = (wd >= 1 && wd <= 5 && mins >= 525 && mins <= 830) || (wd >= 1 && wd <= 5 && mins >= 900) || (wd >= 2 && wd <= 6 && mins <= 300);
   if (open && m > 45) {
     var el = document.getElementById("stale");
     el.hidden = false;
-    el.textContent = "⚠ 交易時段中，這頁已經 " + (m < 120 ? m + " 分鐘" : Math.round(m / 60) + " 小時") + "沒有更新（GitHub 排程延遲或漏跑），價格、停損與訊號可能過時。";
+    el.textContent = "⚠ 交易時段中，這頁已經 " + (m < 120 ? m + " 分鐘" : Math.round(m / 60) + " 小時") + "沒有更新（本機程式沒在跑或更新失敗），價格、停損與訊號可能過時。";
   }
 })();
 </script>
