@@ -59,8 +59,10 @@
     for (var i = from || 0; i < rows.length; i++) if (re.test(cell(rows[i], 0))) return i;
     return -1;
   }
-  function v3Card(rows) {
-    var a = findRow(rows, /^v3・/), b = findRow(rows, /^(D2・|v3 模擬交易紀錄)/, a + 1);
+  // 限時段：/^v3・60 分K$/；不限時段（2026-12-11 加）：/^v3・60 分K（不限時段）$/。區塊到下一個策略卡或交易紀錄為止
+  var BLOCK_END = /^(D2・|v3・|v3.*模擬交易紀錄)/;
+  function v3Card(rows, re) {
+    var a = findRow(rows, re || /^v3・60 分K$/), b = a < 0 ? -1 : findRow(rows, BLOCK_END, a + 1);
     if (a < 0) return null;
     var head = rows[a], st = cell(head, 5) || cell(head, 1), sec = rows.slice(a + 1, b < 0 ? rows.length : b);
     var cls = /多/.test(st) && !/空手/.test(st) ? 'long' : /空/.test(st) && !/空手/.test(st) ? 'short' : 'flat';
@@ -100,8 +102,8 @@
     return '<section class="card"><div class="ch"><div><h2>' + esc(cell(head, 0).replace(/^v3・60 分K$/, 'v3・60 分K（限時段）')) + '</h2>' + sub0 +
       '</div><span class="state ' + cls + '">' + esc(st) + '</span></div>' + out.join('') + '</section>';
   }
-  function v3Record(rows) {
-    var a = findRow(rows, /^v3 模擬交易紀錄/);
+  function v3Record(rows, re, title) {
+    var a = findRow(rows, re || /^v3 模擬交易紀錄/);
     if (a < 0) return null;
     var out = [], tb = [], th = null;
     for (var i = a + 1; i < rows.length; i++) {
@@ -121,7 +123,7 @@
       : '<p class="note">還沒有交易。</p>';
     var html = out.join('');
     html = html.indexOf('§TABLE§') >= 0 ? html.replace('§TABLE§', table) : html.replace(/(<\/p>)/, '$1' + table);
-    return '<section class="card"><h2>v3（限時段）模擬交易紀錄</h2>' + html + '</section>';
+    return '<section class="card"><h2>' + esc(title || 'v3（限時段）模擬交易紀錄') + '</h2>' + html + '</section>';
   }
   function renderLive(d) {
     var rows = d.live || [], card = v3Card(rows), rec = v3Record(rows);
@@ -132,15 +134,30 @@
     if ($('#hdr-asof')) $('#hdr-asof').innerHTML = esc(cell(rows[1], 0).split('・')[0]) + '・Google 試算表算於台北 ' + esc(d.updated) + '（' + ageText(d.updated) + '）';
     $('#v3card').innerHTML = card;
     if (rec) $('#v3rec').innerHTML = rec;
+    // 不限時段版：試算表的 Apps Script 還沒更新（沒有這個區塊）時，標示出來，不要留著網頁裡的舊資料
+    var missing = '<section class="card"><h2>%s</h2><p class="note">Google 試算表還沒有不限時段版的資料（試算表的 Apps Script 還沒換成新版），下面暫時看不到。</p></section>';
+    var cardAll = v3Card(rows, /^v3・60 分K（不限時段）$/), recAll = v3Record(rows, /^v3（不限時段）模擬交易紀錄/, 'v3（不限時段）模擬交易紀錄');
+    if ($('#v3allcard')) $('#v3allcard').innerHTML = cardAll || missing.replace('%s', 'v3・60 分K（不限時段）');
+    if ($('#v3allrec')) $('#v3allrec').innerHTML = recAll || (cardAll ? '' : missing.replace('%s', 'v3（不限時段）模擬交易紀錄'));
     staleCheck(d.updated, '試算表');
   }
 
   // ---------- 成交紀錄頁：試算表「成交紀錄」分頁的台指期 v3 區塊 ----------
   function renderTrades(d) {
-    var rows = d.trades || [], a = findRow(rows, /^台指期・/), s = findRow(rows, /^v3・/, a + 1);
-    if (s < 0) throw new Error('成交紀錄分頁找不到 v3 區塊');
+    var rows = d.trades || [], a = findRow(rows, /^台指期・/);
+    var html = txLedger(rows, findRow(rows, /^v3・60 分K$/, a + 1), 'v3・60 分K（限時段）');
+    if (!html) throw new Error('成交紀錄分頁找不到 v3 區塊');
+    $('#tx-v3').innerHTML = html;
+    if ($('#tx-v3all')) $('#tx-v3all').innerHTML = txLedger(rows, findRow(rows, /^v3・60 分K（不限時段）$/, a + 1), 'v3・60 分K（不限時段）') ||
+      '<section class="card"><h2>v3・60 分K（不限時段）</h2><p class="note">Google 試算表還沒有不限時段版的資料（試算表的 Apps Script 還沒換成新版），下面暫時看不到。</p></section>';
+    if ($('#hdr-asof')) $('#hdr-asof').textContent = 'v3 60 分K（限時段／不限時段）每一筆模擬交易・Google 試算表算於台北 ' + d.updated + '（' + ageText(d.updated) + '）' +
+      (cell(rows[1], 0).match(/台指期持倉以現價 [\d,]+ 計/) || [''])[0].replace(/^/, '・').replace(/^・$/, '');
+  }
+  function txLedger(rows, s, title) {
+    if (s < 0) return null;
     var note = cell(rows[s + 1], 0), tiles = [], body = [], i = s + 2;
-    var h = findRow(rows, /^階段$/, s);
+    var h = findRow(rows, /^階段$/, s), nx = findRow(rows, /^(v3・|D2・|加權指數)/, s + 1);
+    if (h < 0 || (nx > 0 && h > nx)) return '<section class="card"><h2>' + esc(title) + '</h2><p class="note">' + esc(note) + '</p><p class="note">還沒有交易。</p></section>';
     for (var k = s + 2; k < h; k += 2) {
       var t = rows[k], v = rows[k + 1] || [];
       for (var j = 0; j < t.length; j++) if (cell(t, j))
@@ -153,10 +170,8 @@
         r.slice(1, 10).map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '<td>' + signed(cell(r, 10)) + '</td><td>' + esc(cell(r, 11)) + '</td></tr>');
     }
     var heads = (rows[h] || []).map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('');
-    $('#tx-v3').innerHTML = '<section class="card"><h2>v3・60 分K（限時段）</h2><p class="note">' + esc(note) + '</p><div class="tiles">' + tiles.join('') +
+    return '<section class="card"><h2>' + esc(title) + '</h2><p class="note">' + esc(note) + '</p><div class="tiles">' + tiles.join('') +
       '</div><div class="scroll"><table><thead><tr>' + heads + '</tr></thead><tbody>' + body.join('') + '</tbody></table></div></section>';
-    if ($('#hdr-asof')) $('#hdr-asof').textContent = 'v3 60 分K（限時段）每一筆模擬交易・Google 試算表算於台北 ' + d.updated + '（' + ageText(d.updated) + '）' +
-      (cell(rows[1], 0).match(/台指期持倉以現價 [\d,]+ 計/) || [''])[0].replace(/^/, '・').replace(/^・$/, '');
   }
 
   // ---------- 週選頁：用試算表「資料_週選」的紀錄換掉網頁裡的 ----------
