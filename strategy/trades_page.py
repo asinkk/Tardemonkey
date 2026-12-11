@@ -1,4 +1,4 @@
-"""歷史成交紀錄頁 docs/trades.html：v3 60 分K（限時段）的每一筆模擬交易。由 live.py 呼叫。
+"""歷史成交紀錄頁 docs/trades.html：v3 60 分K（限時段、不限時段兩組）的每一筆模擬交易。由 live.py 呼叫。
 
   - 台指期 history/tx_1min 累積的日夜盤 1 分K（跟即時訊號頁同一份計算），時間精確到分鐘
   - 只列 2026-09-21 起（有完整日夜盤資料）的交易
@@ -52,7 +52,7 @@ def section(title, note, rows, cap, show_phase):
     return f'<section class="card"><h2>{esc(title)}</h2><p class="note">{note}</p>{summ}{tbl}</section>'
 
 
-def render(tx, now, last_c, tx_start, consts):
+def render(tx, now, last_c, tx_start, consts, tx_all=None):
     cap, mult, fee, cost = consts
     return f"""<!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -92,10 +92,11 @@ a {{ color:var(--accent); }}
 footer {{ margin:20px 0 40px; }}
 </style></head><body><main>
 <h1>台指策略成交紀錄</h1>
-<p class="asof" id="hdr-asof">v3 60 分K（限時段）每一筆模擬交易・台北 {now:%Y-%m-%d %H:%M} 產生・台指期持倉以現價 {last_c:,.0f} 計</p>
+<p class="asof" id="hdr-asof">v3 60 分K（限時段／不限時段）每一筆模擬交易・台北 {now:%Y-%m-%d %H:%M} 產生・台指期持倉以現價 {last_c:,.0f} 計</p>
 <nav><a href="live.html">← 即時訊號</a></nav>
 <p class="part">台指期近月（{esc(tx_start)} 起有完整日盤＋夜盤資料，60 分K）</p>
 <div id="tx-v3">{section("v3・60 分K（限時段）", "只在日盤 08:45–11:45、夜盤 21:00–23:00（美國冬令 22:00–00:00）開始的 60 分K 開新倉。進場是訊號 K 收完後下一根 60 分K 開盤；停損出場時間是 1 分K 第一次碰到停損的那一分鐘。「前測」是 2026/11/9 規則定案後的交易。", tx, cap, True)}</div>
+<div id="tx-v3all">{section("v3・60 分K（不限時段）", "規則跟限時段版完全一樣，只是日盤、夜盤任何時間收完的 60 分K 都能開新倉（2026/12/11 加，用來跟限時段版比對）。", tx_all or [], cap, True)}</div>
 <footer><p class="note">試算：本金 {cap:,} 元、固定 1 口微台（每點 {mult} 元）、每次下單 {fee} 元（來回 {2 * fee} 元）；點數是進出場價差，損益（元）已扣下單費用；R 是以初始停損點數為 1 的倍數（另扣 {cost} 點滑價成本）。
 台指期價格已換算成目前近月合約（換月時回溯調整），所以早期的價格會跟當時實際報價差一個價差。打開時跟即時訊號頁一樣從 Google 試算表抓最新紀錄。</p>
 <p class="note"><a href="live.html">即時訊號</a>・<a href="strategy.html">v3 前測（每日）</a></p></footer>

@@ -1,5 +1,6 @@
-"""即時策略看板：台指期 v3（60 分K，限時段）目前的訊號、部位、停損與進場條件。
-  - 只在日盤 08:45–11:45、夜盤 21:00–23:00（美國冬令 22:00–00:00）開始的 60 分K 開新倉
+"""即時策略看板：台指期 v3（60 分K）目前的訊號、部位、停損與進場條件，兩組並列：
+  - 限時段：只在日盤 08:45–11:45、夜盤 21:00–23:00（美國冬令 22:00–00:00）開始的 60 分K 開新倉
+  - 不限時段：任何時間收完的 60 分K 都能開新倉（2026-12-11 加）
 
 資料：
   - history/tx_1min/：每天台北 06:32 存的期交所每筆成交（轉成 1 分K）
@@ -26,9 +27,9 @@ MONTHS = "ABCDEFGHIJKL"
 FORWARD_START = dt.datetime(2026, 11, 9, 8, 45)   # v3 規則 11/7 定案，11/9 起算前測（之前都算回測）
 CAP, MULT, FEE = 200000, 10, 25                   # 本金 20 萬、1 口微台（每點 10 元）、每次下單 25 元
 # 規則是 v3.V3，只在日盤 08:45–11:45、夜盤 21:00–23:00（美國冬令 22:00–00:00）開始的 K 開新倉（backtest.tx_revised）。
-# 不限時段版 2026-11-13 依 Monkey 要求拿掉。
-STRATS = (("v3", tx_revised),)
-NAMES = {"v3": "v3（限時段）"}
+# 2026-12-11 Monkey 要求再加一組「不限時段」（任何時間收完的 60 分K 都能開新倉，其他規則完全一樣），跟限時段版並列比對。
+STRATS = (("v3", tx_revised), ("v3all", None))
+NAMES = {"v3": "v3（限時段）", "v3all": "v3（不限時段）"}
 TRADES_START = dt.datetime(2026, 9, 21)           # 歷史成交紀錄頁只列這天起（有完整日夜盤 1 分K）的交易
 
 
@@ -391,8 +392,9 @@ def main():
     json.dump(data, open(os.path.join(a.out, "live.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1, default=str)
     open(os.path.join(a.out, "live.html"), "w", encoding="utf-8").write(render(data, now))
     tx = [trade_row(x, last_c) for x in res["v3"]["trades"] if x["entry_t"] >= TRADES_START]
+    tx_all = [trade_row(x, last_c) for x in res["v3all"]["trades"] if x["entry_t"] >= TRADES_START]
     open(os.path.join(a.out, "trades.html"), "w", encoding="utf-8").write(
-        trades_page.render(tx, now, last_c, f"{max(T[0], TRADES_START):%Y-%m-%d}", (CAP, MULT, FEE, COST)))
+        trades_page.render(tx, now, last_c, f"{max(T[0], TRADES_START):%Y-%m-%d}", (CAP, MULT, FEE, COST), tx_all))
     # 週選即時訊號頁：v3 每筆進場（加上剛收完 K、下一根才進場的訊號）對應要買的週選與分批停利
     try:
         r = res["v3"]
@@ -575,11 +577,13 @@ footer {{ margin:20px 0 40px; }}
 <p class="sub"><a href="options.html">週選即時訊號（訊號出現時買哪一檔、怎麼分批停利）→</a></p>
 <p class="alert" id="stale" hidden></p>
 {gap}{errs}
-<div class="cols" id="v3card">
-{strat_card("v3・60 分K（限時段）", f"60 分K 收完才看訊號；日盤 08:45–11:45、夜盤 {night_win} 開始的 K 才開新倉", d["v3"], d["prev_generated"][5:])}
+<div class="cols">
+<div id="v3card">{strat_card("v3・60 分K（限時段）", f"60 分K 收完才看訊號；日盤 08:45–11:45、夜盤 {night_win} 開始的 K 才開新倉", d["v3"], d["prev_generated"][5:])}</div>
+<div id="v3allcard">{strat_card("v3・60 分K（不限時段）", "同樣的 v3 規則，但日盤、夜盤任何時間收完的 60 分K 都能開新倉", d["v3all"], d["prev_generated"][5:])}</div>
 </div>
-<div class="cols" id="v3rec">
-{record_html("v3（限時段）模擬交易紀錄", d["v3"]["record"])}
+<div class="cols">
+<div id="v3rec">{record_html("v3（限時段）模擬交易紀錄", d["v3"]["record"])}</div>
+<div id="v3allrec">{record_html("v3（不限時段）模擬交易紀錄", d["v3all"]["record"])}</div>
 </div>
 <footer>
 <p class="note">這頁打開時會去 Google 試算表抓最新結果（試算表的 Apps Script 定時自己跟期交所抓 1 分K、算 v3），網頁開著每 5 分鐘再抓一次，
@@ -588,7 +592,8 @@ footer {{ margin:20px 0 40px; }}
 <p class="note">「形成中」表示那根 K 還沒收完，條件是用現價先算，收K前都可能變。訊號要等 60 分K 收完、下一根開盤才進場。
 試算：本金 20 萬、1 口微台（每點 10 元）、每次下單 25 元；R 是以初始停損點數為 1 的倍數。</p>
 <p class="note"><b>資料：訊號、部位、停損都只用台指期近月（TX）日盤＋夜盤 60 分K</b>：期交所每筆成交轉 1 分K（history 到 {esc(d['history_last'])}）＋期交所即時 1 分K。
-規則：<code>strategy/v3.py</code> 的 V3，開倉時段用 <code>backtest.tx_revised</code>。
+規則：<code>strategy/v3.py</code> 的 V3，限時段版開倉時段用 <code>backtest.tx_revised</code>，不限時段版任何時間都可開倉（其他規則相同）。
+週選即時訊號頁仍跟著限時段版。
 <a href="trades.html">歷史成交紀錄</a>・<a href="options.html">週選即時訊號</a>・<a href="strategy.html">v3 前測（每日）</a></p>
 </footer>
 </main>
