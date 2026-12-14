@@ -145,87 +145,99 @@ def compute(m1, daily_csv):
 
 
 # ---------- 網頁 ----------
-def esc(s):
-    return html.escape(str(s))
+# ---------- 網頁 ----------
+# 頁面本身只有版面＋一段 JS（orbDraw）；資料是 to_json() 的 JSON。
+# 本機版把 JSON 直接嵌進頁面；GitHub 網頁版由 sheet.js 去 Google 試算表抓同樣格式的 JSON（試算表 orb.gs 算的）再呼叫 orbDraw。
+def _hm(t):
+    return f"{t:%H:%M}" if t else ""
 
 
-def num(v):
-    return f"{v:,.0f}"
+def to_json(res, now):
+    def row(r):
+        o = {"date": f"{r['date']:%Y-%m-%d}", "state": r["state"]}
+        for k in ("hi", "lo", "rng", "atr", "ratio", "entry", "stop", "target", "last", "exit", "pts"):
+            if r.get(k) is not None:
+                o[k] = round(r[k], 2)
+        for k in ("long_ok", "short_ok", "side", "reason", "why", "twd"):
+            if r.get(k) is not None:
+                o[k] = r[k]
+        for k in ("entry_t", "exit_t"):
+            if r.get(k):
+                o[k] = _hm(r[k])
+        return o
+    closed = [row(r) for r in res if r["state"] == "closed"]
+    return {"generated": f"{now:%Y-%m-%d %H:%M}", "now": f"{now:%Y-%m-%d %H:%M}", "source": "本機",
+            "forward_start": f"{FORWARD_START:%Y-%m-%d}", "today": row(res[-1]) if res else None,
+            "trades": closed, "skipped": sum(1 for r in res if r["state"] == "none"),
+            "rules": {"long": list(LONG_RANGE), "short": [SHORT_RANGE[0], None], "stop": STOP_ATR, "target": TARGET_ATR,
+                      "cost": COST, "mult": MULT, "fee": FEE}}
 
 
-def signed(v):
-    return f"{v:+,.0f}"
-
-
-def today_card(r, now):
-    if r is None or r["date"] != now.date():
-        nxt = "下一個交易日" if now.time() > CLOSE_BAR or now.weekday() >= 5 else "今天"
-        return f'<div class="card"><div class="ch"><h2>今天</h2><span class="state flat">還沒開盤</span></div><p class="sub">{nxt} 08:45 開盤後開始畫區間。</p></div>'
-    side = r.get("side")
-    badge = {"range": ("flat", "區間形成中"), "wait": ("flat", "等突破"), "none": ("flat", "今天不做"),
-             "open": ("long" if side == 1 else "short", "持有多單" if side == 1 else "持有空單"),
-             "closed": ("flat", "今天已出場")}[r["state"]]
-    kv = []
-    if "hi" in r:
-        kv.append(("區間高點", num(r["hi"]), "往上突破做多"))
-        kv.append(("區間低點", num(r["lo"]), "往下跌破放空"))
-    if r.get("atr"):
-        ratio = r["rng"] / r["atr"] if "rng" in r else None
-        kv.append(("區間大小", f"{num(r['rng'])} 點" if "rng" in r else "—", f"{ratio:.2f} 倍 ATR" if ratio else ""))
-        kv.append(("日盤 ATR", num(r["atr"]), "停損、停利各 1 倍"))
-    msg = ""
-    if r["state"] == "range":
-        msg = "09:45 區間才定案，之前不進場。"
-    elif r["state"] == "wait":
-        allow = [s for s, ok in (("多單（突破高點）", r.get("long_ok")), ("空單（跌破低點）", r.get("short_ok"))) if ok]
-        msg = ("今天可做：" + "、".join(allow) + "。" if allow else "區間大小兩邊都不合格，突破了也不做。") + \
-              f"12:59 前先突破哪邊就做哪邊。多單要區間 {LONG_RANGE[0]}–{LONG_RANGE[1]} 倍 ATR，空單要 ≥ {SHORT_RANGE[0]} 倍。"
-    elif r["state"] == "none":
-        msg = r.get("why", "")
-    if side:
-        kv += [("進場", num(r["entry"]), f"{r['entry_t']:%H:%M}"), ("停損", num(r["stop"]), "碰到就出場"),
-               ("停利", num(r["target"]), "碰到就出場")]
-        if r["state"] == "closed":
-            kv.append(("出場", num(r["exit"]), f"{r['exit_t']:%H:%M} {r['reason']}"))
-        else:
-            kv.append(("目前", num(r["last"]), "13:44 收盤一定平倉"))
-        kv.append(("損益", f"{signed(r['pts'])} 點", f"1 口微台 {signed(r['twd'])} 元"))
-    cells = "".join(f"<div><span>{esc(a)}</span><b>{esc(b)}</b><em>{esc(c)}</em></div>" for a, b, c in kv)
-    return (f'<div class="card"><div class="ch"><h2>今天 {r["date"]:%m/%d}</h2><span class="state {badge[0]}">{badge[1]}</span></div>'
-            f'{f"<p class=alert>{esc(msg)}</p>" if msg else ""}<div class="kv">{cells}</div></div>')
-
-
-def table(rows):
-    if not rows:
-        return '<p class="sub">還沒有交易。</p>'
-    body = "".join(
-        f"<tr><td>{r['date']:%Y-%m-%d}</td><td class=\"{'up' if r['side'] > 0 else 'dn'}\">{'多' if r['side'] > 0 else '空'}</td>"
-        f"<td>{r['entry_t']:%H:%M}</td><td>{num(r['entry'])}</td><td>{r['exit_t']:%H:%M}</td><td>{num(r['exit'])}</td>"
-        f"<td>{esc(r['reason'])}</td><td class=\"{'up' if r['pts'] > 0 else 'dn'}\">{signed(r['pts'])}</td><td>{signed(r['twd'])}</td></tr>"
-        for r in reversed(rows))
-    return ('<div class="scroll"><table><tr><th>日期</th><th>方向</th><th>進場</th><th>價格</th><th>出場</th><th>價格</th>'
-            f'<th>原因</th><th>點數</th><th>微台(元)</th></tr>{body}</table></div>')
-
-
-def summary(rows):
-    if not rows:
-        return "0 筆"
-    pts = sum(r["pts"] for r in rows); win = sum(r["pts"] > 0 for r in rows)
-    eq = pk = dd = 0
-    for r in rows:
-        eq += r["pts"]; pk = max(pk, eq); dd = min(dd, eq - pk)
-    return (f"{len(rows)} 筆、勝 {win} 筆（{win / len(rows):.0%}）、合計 {signed(pts)} 點"
-            f"（1 口微台 {signed(sum(r['twd'] for r in rows))} 元）、最大回落 {num(dd)} 點")
+DRAW_JS = r"""
+function orbDraw(D) {
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); };
+  var num = function (v) { return Math.round(v).toLocaleString('en-US'); };
+  var sg = function (v) { v = Math.round(v); return (v > 0 ? '+' : '') + v.toLocaleString('en-US'); };
+  var R = D.rules, t = D.today, today = D.now.slice(0, 10);
+  // 今天
+  var h = '';
+  if (!t || t.date !== today) {
+    h = '<div class="ch"><h2>今天</h2><span class="state flat">還沒開盤</span></div><p class="sub">開盤 08:45 後開始畫區間。</p>';
+  } else {
+    var lab = {range: ['flat', '區間形成中'], wait: ['flat', '等突破'], none: ['flat', '今天不做'], closed: ['flat', '今天已出場'],
+               open: [t.side > 0 ? 'long' : 'short', t.side > 0 ? '持有多單' : '持有空單']}[t.state];
+    var kv = [], msg = '';
+    if (t.hi != null) { kv.push(['區間高點', num(t.hi), '往上突破做多']); kv.push(['區間低點', num(t.lo), '往下跌破放空']); }
+    if (t.atr) { kv.push(['區間大小', t.rng != null ? num(t.rng) + ' 點' : '—', t.rng != null ? (t.rng / t.atr).toFixed(2) + ' 倍 ATR' : '']);
+                 kv.push(['日盤 ATR', num(t.atr), '停損、停利各 1 倍']); }
+    if (t.state === 'range') msg = '09:45 區間才定案，之前不進場。';
+    else if (t.state === 'wait') {
+      var allow = [];
+      if (t.long_ok) allow.push('多單（突破高點）');
+      if (t.short_ok) allow.push('空單（跌破低點）');
+      msg = (allow.length ? '今天可做：' + allow.join('、') + '。' : '區間大小兩邊都不合格，突破了也不做。') +
+            '12:59 前先突破哪邊就做哪邊。多單要區間 ' + R.long[0] + '–' + R.long[1] + ' 倍 ATR，空單要 ≥ ' + R.short[0] + ' 倍。';
+    } else if (t.state === 'none') msg = t.why || '';
+    if (t.side) {
+      kv.push(['進場', num(t.entry), t.entry_t]); kv.push(['停損', num(t.stop), '碰到就出場']); kv.push(['停利', num(t.target), '碰到就出場']);
+      if (t.state === 'closed') kv.push(['出場', num(t.exit), t.reason.indexOf(t.exit_t) === 0 ? t.reason : t.exit_t + ' ' + t.reason]);
+      else kv.push(['目前', num(t.last), '13:44 收盤一定平倉']);
+      kv.push(['損益', sg(t.pts) + ' 點', '1 口微台 ' + sg(t.twd) + ' 元']);
+    }
+    h = '<div class="ch"><h2>今天 ' + t.date.slice(5).replace('-', '/') + '</h2><span class="state ' + lab[0] + '">' + lab[1] + '</span></div>' +
+        (msg ? '<p class="alert">' + esc(msg) + '</p>' : '') + '<div class="kv">' +
+        kv.map(function (x) { return '<div><span>' + esc(x[0]) + '</span><b>' + esc(x[1]) + '</b><em>' + esc(x[2]) + '</em></div>'; }).join('') + '</div>';
+  }
+  document.getElementById('orb-today').innerHTML = h;
+  function summary(rows) {
+    if (!rows.length) return '0 筆';
+    var p = 0, w = 0, tw = 0, eq = 0, pk = 0, dd = 0;
+    rows.forEach(function (r) { p += r.pts; tw += r.twd; if (r.pts > 0) w++; eq += r.pts; pk = Math.max(pk, eq); dd = Math.min(dd, eq - pk); });
+    return rows.length + ' 筆、勝 ' + w + ' 筆（' + Math.round(w / rows.length * 100) + '%）、合計 ' + sg(p) + ' 點（1 口微台 ' + sg(tw) + ' 元）、最大回落 ' + num(dd) + ' 點';
+  }
+  function table(rows) {
+    if (!rows.length) return '<p class="sub">還沒有交易。</p>';
+    return '<div class="scroll"><table><tr><th>日期</th><th>方向</th><th>進場</th><th>價格</th><th>出場</th><th>價格</th><th>原因</th><th>點數</th><th>微台(元)</th></tr>' +
+      rows.slice().reverse().map(function (r) {
+        return '<tr><td>' + r.date + '</td><td class="' + (r.side > 0 ? 'up' : 'dn') + '">' + (r.side > 0 ? '多' : '空') + '</td><td>' + r.entry_t + '</td><td>' + num(r.entry) +
+          '</td><td>' + r.exit_t + '</td><td>' + num(r.exit) + '</td><td>' + esc(r.reason) + '</td><td class="' + (r.pts > 0 ? 'up' : 'dn') + '">' + sg(r.pts) + '</td><td>' + sg(r.twd) + '</td></tr>';
+      }).join('') + '</table></div>';
+  }
+  var fwd = D.trades.filter(function (r) { return r.date >= D.forward_start; }), bt = D.trades.filter(function (r) { return r.date < D.forward_start; });
+  document.getElementById('orb-fwd').innerHTML = '<h2>前測（' + D.forward_start + ' 起）</h2><p class="sub">' + summary(fwd) + '</p>' + table(fwd);
+  document.getElementById('orb-bt').innerHTML = '<h2>台指期 1 分K 回測（' + (bt.length ? bt[0].date : '—') + ' 起）</h2><p class="sub">' + summary(bt) +
+    '；另外有 ' + D.skipped + ' 天沒突破或區間不合格沒做。</p>' + table(bt);
+  document.getElementById('hdr-asof').textContent = (D.source === '本機' ? '網頁產生於' : 'Google 試算表算於') + '台北 ' + D.generated +
+    '・一天最多一筆、13:44 前一定平倉、不留倉';
+}
+"""
 
 
 def render(res, now):
-    closed = [r for r in res if r["state"] == "closed"]
-    fwd = [r for r in closed if r["date"] >= FORWARD_START]
-    bt = [r for r in closed if r["date"] < FORWARD_START]
-    today = res[-1] if res else None
-    skipped = sum(1 for r in res if r["state"] == "none")
+    data = json.dumps(to_json(res, now), ensure_ascii=False).replace("</", "<\\/")
     return f"""<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="tm-generated" content="{now:%Y-%m-%d %H:%M}">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="tm-page" content="orb"><meta name="tm-generated" content="{now:%Y-%m-%d %H:%M}">
 <title>開盤區間突破（當沖）</title>
 <style>
 :root {{ --bg:#fff; --panel:#f7f8fa; --line:#dfe3e8; --text:#1f2328; --muted:#656d76; --accent:#0a66c2; --up:#c62828; --dn:#2e7d32;
@@ -235,7 +247,7 @@ def render(res, now):
 body {{ margin:0; background:var(--bg); color:var(--text); font:15px/1.5 -apple-system,"Segoe UI","Noto Sans TC","Microsoft JhengHei",sans-serif; }}
 main {{ max-width:860px; margin:0 auto; padding:16px; }}
 h1 {{ font-size:22px; margin:0; }} h2 {{ font-size:17px; margin:0; }}
-.sub, .note {{ color:var(--muted); font-size:12.5px; margin:4px 0; }}
+.sub, .note, .asof {{ color:var(--muted); font-size:12.5px; margin:4px 0; }}
 .card {{ background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; margin-top:12px; }}
 .ch {{ display:flex; justify-content:space-between; align-items:center; gap:8px; }}
 .state {{ font-weight:600; padding:4px 10px; border-radius:999px; font-size:14px; border:1px solid var(--line); }}
@@ -255,11 +267,12 @@ th {{ color:var(--muted); font-weight:500; }} th:nth-child(-n+2), td:nth-child(-
 .up {{ color:var(--up); }} .dn {{ color:var(--dn); }} a {{ color:var(--accent); }}
 </style></head><body><main>
 <h1>開盤區間突破（日盤當沖）</h1>
-<p class="sub">網頁產生於台北 {now:%Y-%m-%d %H:%M}・一天最多一筆、13:44 前一定平倉、不留倉・<a href="live.html">← v3 即時訊號</a></p>
-{today_card(today, now)}
-<div class="card"><h2>前測（{FORWARD_START:%Y-%m-%d} 起）</h2><p class="sub">{summary(fwd)}</p>{table(fwd)}</div>
-<div class="card"><h2>台指期 1 分K 回測（{bt[0]['date'] if bt else '—'} 起）</h2>
-<p class="sub">{summary(bt)}；另外有 {skipped} 天沒突破或區間不合格沒做。</p>{table(bt)}</div>
+<p class="asof" id="hdr-asof">網頁產生於台北 {now:%Y-%m-%d %H:%M}</p>
+<p class="sub"><a href="live.html">← v3 即時訊號</a></p>
+<p class="alert" id="stale" hidden></p>
+<div class="card" id="orb-today"></div>
+<div class="card" id="orb-fwd"></div>
+<div class="card" id="orb-bt"></div>
 <div class="card"><h2>規則</h2><ol class="note">
 <li>開盤區間：08:45–09:44 的最高、最低（台指期近月）。</li>
 <li>09:45–12:59 之間，先突破高點做多、先跌破低點放空；同一分鐘兩邊都破就不做。進場價是區間高／低點（跳空就用開盤價）。</li>
@@ -268,17 +281,19 @@ th {{ color:var(--muted); font-weight:500; }} th:nth-child(-n+2), td:nth-child(-
 </ol>
 <p class="note">每筆扣 {COST} 點成本；微台試算每點 {MULT} 元、一進一出手續費 {2 * FEE} 元。
 長期回測（加權指數 60 分K 2024/3–2026/12，成本 0.03%）：363 筆、勝率 57%、合計 +36.8%、最大回落 −5.7%。
-獲利主要來自空單，多單只在區間不大不小的日子才做。這頁只是模擬，不要拿來當下單依據。</p></div>
-</main></body></html>
+獲利主要來自空單，多單只在區間不大不小的日子才做。這頁只是模擬，不要拿來當下單依據。</p>
+<p class="note">網頁版資料來自 Google 試算表（試算表的 Apps Script 定時跟期交所抓 1 分K、照同樣規則算）；本機版是本機剛算好的結果。</p></div>
+</main>
+<script>{DRAW_JS}
+orbDraw({data});
+</script>
+<script src="sheet.js"></script>
+</body></html>
 """
 
 
 def update(m1, now, out_dir, repo_root):
     res = compute(m1, os.path.join(repo_root, "history", "tx_daily.csv"))
     open(os.path.join(out_dir, "orb.html"), "w", encoding="utf-8").write(render(res, now))
-    today = res[-1] if res else None
-    data = {"generated": f"{now:%Y-%m-%d %H:%M}",
-            "today": {k: (f"{v:%Y-%m-%d %H:%M}" if isinstance(v, dt.datetime) else str(v) if isinstance(v, dt.date) else v)
-                      for k, v in (today or {}).items()}}
-    json.dump(data, open(os.path.join(out_dir, "orb.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    json.dump(to_json(res, now), open(os.path.join(out_dir, "orb.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     return res

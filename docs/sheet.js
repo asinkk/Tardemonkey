@@ -200,7 +200,16 @@
     draw();
   }
 
-  var RENDER = {live: renderLive, trades: renderTrades, options: renderOptions};
+  // ---------- 當沖頁（開盤區間突破）：試算表 orb.gs 算好的 JSON，交給頁面自己的 orbDraw 畫 ----------
+  function renderOrb(d) {
+    if (typeof orbDraw !== 'function') throw new Error('當沖頁還沒載入');
+    if (!d.orb) throw new Error('試算表還沒有當沖資料（Apps Script 還沒加 orb.gs）');
+    d.orb.source = '試算表';
+    orbDraw(d.orb);
+    staleCheck(d.orb.generated, '試算表');
+  }
+
+  var RENDER = {live: renderLive, trades: renderTrades, options: renderOptions, orb: renderOrb};
   function run() {
     if (!RENDER[page]) return;
     fetchSheet().then(function (d) {
@@ -210,7 +219,7 @@
       badge('資料來源：Google 試算表（試算表自己定時跟期交所抓資料計算，這頁每 ' + REFRESH_MIN + ' 分鐘重抓一次）');
     }).catch(function (e) {
       badge('⚠ Google 試算表暫時抓不到（' + e.message + '），' + (lastUpdated ? '顯示的是台北 ' + lastUpdated + ' 的試算表資料' : '下面還不是最新資料') + '，' + REFRESH_MIN + ' 分鐘後自動再試', true);
-      if (page === 'live' && lastUpdated) staleCheck(lastUpdated, '試算表');
+      if ((page === 'live' || page === 'orb') && lastUpdated) staleCheck(lastUpdated, '試算表');
     });
   }
   if (RENDER[page]) badge('正在讀取 Google 試算表的最新資料…');
