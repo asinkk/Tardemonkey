@@ -21,6 +21,7 @@ import trades_page
 import option_signal
 import options_page
 import collect_ticks
+import orb
 
 MIS = "https://mis.taifex.com.tw/futures/api/"
 MONTHS = "ABCDEFGHIJKL"
@@ -395,6 +396,11 @@ def main():
     tx_all = [trade_row(x, last_c) for x in res["v3all"]["trades"] if x["entry_t"] >= TRADES_START]
     open(os.path.join(a.out, "trades.html"), "w", encoding="utf-8").write(
         trades_page.render(tx, now, last_c, f"{max(T[0], TRADES_START):%Y-%m-%d}", (CAP, MULT, FEE, COST), tx_all))
+    # 開盤區間突破（日盤當沖）頁：只用日盤 1 分K，出錯不擋 v3
+    try:
+        orb.update(m1, now, a.out, os.path.join(here, ".."))
+    except Exception as e:
+        print("開盤區間突破頁更新失敗：", repr(e))
     # 週選即時訊號頁：v3 每筆進場（加上剛收完 K、下一根才進場的訊號）對應要買的週選與分批停利
     try:
         r = res["v3"]
@@ -574,7 +580,7 @@ footer {{ margin:20px 0 40px; }}
 <div class="top"><div><h1>台指策略即時訊號</h1>
 <p class="asof" id="hdr-asof">{esc(sess)}・網頁產生於台北 {esc(d['generated'])}（<span id="age">—</span>）</p></div>
 <div style="text-align:right"><p class="price" id="price">{d['last_price']:,.0f}</p><p class="asof" id="price-src">台指期近月（日盤＋夜盤）・資料到 {esc(src)}</p></div></div>
-<p class="sub"><a href="options.html">週選即時訊號（訊號出現時買哪一檔、怎麼分批停利）→</a></p>
+<p class="sub"><a href="options.html">週選即時訊號（訊號出現時買哪一檔、怎麼分批停利）→</a>・<a href="orb.html">開盤區間突破（日盤當沖）→</a></p>
 <p class="alert" id="stale" hidden></p>
 {gap}{errs}
 <div class="cols">
@@ -594,7 +600,7 @@ footer {{ margin:20px 0 40px; }}
 <p class="note"><b>資料：訊號、部位、停損都只用台指期近月（TX）日盤＋夜盤 60 分K</b>：期交所每筆成交轉 1 分K（history 到 {esc(d['history_last'])}）＋期交所即時 1 分K。
 規則：<code>strategy/v3.py</code> 的 V3，限時段版開倉時段用 <code>backtest.tx_revised</code>，不限時段版任何時間都可開倉（其他規則相同）。
 週選即時訊號頁仍跟著限時段版。
-<a href="trades.html">歷史成交紀錄</a>・<a href="options.html">週選即時訊號</a>・<a href="strategy.html">v3 前測（每日）</a></p>
+<a href="trades.html">歷史成交紀錄</a>・<a href="options.html">週選即時訊號</a>・<a href="orb.html">開盤區間突破</a>・<a href="strategy.html">v3 前測（每日）</a></p>
 </footer>
 </main>
 <script>
