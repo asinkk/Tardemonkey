@@ -1,6 +1,6 @@
 {
- "generated": "2026-12-15 05:57",
- "now": "2026-12-15 05:57",
+ "generated": "2026-12-15 06:09",
+ "now": "2026-12-15 06:09",
  "source": "本機",
  "forward_start": "2026-12-15",
  "today": {
@@ -19,7 +19,7 @@
   "long_ok": true,
   "short_ok": true,
   "side": -1,
-  "reason": "13:44 收盤平倉",
+  "reason": "收盤平倉",
   "twd": -590,
   "entry_t": "09:45",
   "exit_t": "13:44"
@@ -41,7 +41,7 @@
    "long_ok": true,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": 2590,
    "entry_t": "10:46",
    "exit_t": "13:44"
@@ -62,7 +62,7 @@
    "long_ok": false,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": 60,
    "entry_t": "11:08",
    "exit_t": "13:44"
@@ -83,7 +83,7 @@
    "long_ok": false,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": 1210,
    "entry_t": "10:51",
    "exit_t": "13:44"
@@ -104,7 +104,7 @@
    "long_ok": true,
    "short_ok": true,
    "side": 1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": -880,
    "entry_t": "09:55",
    "exit_t": "13:44"
@@ -125,7 +125,7 @@
    "long_ok": true,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": -2880,
    "entry_t": "09:45",
    "exit_t": "13:44"
@@ -146,7 +146,7 @@
    "long_ok": false,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": -1240,
    "entry_t": "10:09",
    "exit_t": "13:44"
@@ -167,7 +167,7 @@
    "long_ok": true,
    "short_ok": true,
    "side": 1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": -100,
    "entry_t": "09:47",
    "exit_t": "13:44"
@@ -188,7 +188,7 @@
    "long_ok": true,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": -1090,
    "entry_t": "10:00",
    "exit_t": "13:44"
@@ -209,7 +209,7 @@
    "long_ok": false,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": 4020,
    "entry_t": "09:47",
    "exit_t": "13:44"
@@ -230,7 +230,7 @@
    "long_ok": false,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": -3540,
    "entry_t": "09:57",
    "exit_t": "13:44"
@@ -272,7 +272,7 @@
    "long_ok": true,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": 6410,
    "entry_t": "10:08",
    "exit_t": "13:44"
@@ -293,7 +293,7 @@
    "long_ok": false,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": 3620,
    "entry_t": "09:52",
    "exit_t": "13:44"
@@ -314,7 +314,7 @@
    "long_ok": false,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": -3510,
    "entry_t": "10:29",
    "exit_t": "13:44"
@@ -335,7 +335,7 @@
    "long_ok": true,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": 540,
    "entry_t": "09:45",
    "exit_t": "13:44"
@@ -356,7 +356,7 @@
    "long_ok": true,
    "short_ok": true,
    "side": 1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": -3000,
    "entry_t": "12:50",
    "exit_t": "13:44"
@@ -377,7 +377,7 @@
    "long_ok": true,
    "short_ok": true,
    "side": 1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": -170,
    "entry_t": "11:36",
    "exit_t": "13:44"
@@ -398,7 +398,7 @@
    "long_ok": true,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": 8320,
    "entry_t": "11:00",
    "exit_t": "13:44"
@@ -440,7 +440,7 @@
    "long_ok": false,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": 1480,
    "entry_t": "12:04",
    "exit_t": "13:44"
@@ -461,7 +461,7 @@
    "long_ok": true,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": -4590,
    "entry_t": "11:32",
    "exit_t": "13:44"
@@ -482,7 +482,7 @@
    "long_ok": true,
    "short_ok": true,
    "side": 1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": -9720,
    "entry_t": "10:03",
    "exit_t": "13:44"
@@ -545,7 +545,7 @@
    "long_ok": false,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": 5020,
    "entry_t": "09:54",
    "exit_t": "13:44"
@@ -566,7 +566,7 @@
    "long_ok": true,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": 6020,
    "entry_t": "09:51",
    "exit_t": "13:44"
@@ -587,7 +587,7 @@
    "long_ok": true,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": -1490,
    "entry_t": "09:47",
    "exit_t": "13:44"
@@ -608,7 +608,7 @@
    "long_ok": true,
    "short_ok": true,
    "side": 1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": -830,
    "entry_t": "12:22",
    "exit_t": "13:44"
@@ -629,7 +629,7 @@
    "long_ok": false,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": 6270,
    "entry_t": "10:10",
    "exit_t": "13:44"
@@ -650,7 +650,7 @@
    "long_ok": false,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": 12130,
    "entry_t": "10:23",
    "exit_t": "13:44"
@@ -671,7 +671,7 @@
    "long_ok": false,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": 970,
    "entry_t": "12:29",
    "exit_t": "13:44"
@@ -692,7 +692,7 @@
    "long_ok": true,
    "short_ok": true,
    "side": -1,
-   "reason": "13:44 收盤平倉",
+   "reason": "收盤平倉",
    "twd": -590,
    "entry_t": "09:45",
    "exit_t": "13:44"

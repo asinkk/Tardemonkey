@@ -55,16 +55,16 @@ function orbRunDay(bars, atr, fin) {
       var q = after[k];
       if (((side > 0 ? q[3] : q[2]) - stop) * side <= 0) {
         res.state = 'closed'; res.exit_t = orbHM(q[0]); res.reason = '停損';
-        res.exit = (q[1] - stop) * side <= 0 && k !== j ? q[1] : stop; break;
+        res.exit = orbR2((q[1] - stop) * side <= 0 && k !== j ? q[1] : stop); break;
       }
       if (((side > 0 ? q[2] : q[3]) - tgt) * side >= 0) {
         res.state = 'closed'; res.exit_t = orbHM(q[0]); res.reason = '停利';
-        res.exit = (q[1] - tgt) * side >= 0 && k !== j ? q[1] : tgt; break;
+        res.exit = orbR2((q[1] - tgt) * side >= 0 && k !== j ? q[1] : tgt); break;
       }
     }
     if (res.state === 'open') {
       var last = after[after.length - 1];
-      if (tHM(last[0]) >= ORB.CLOSE) { res.state = 'closed'; res.exit_t = orbHM(last[0]); res.exit = last[4]; res.reason = '13:44 收盤平倉'; }
+      if (tHM(last[0]) >= ORB.CLOSE) { res.state = 'closed'; res.exit_t = orbHM(last[0]); res.exit = last[4]; res.reason = '收盤平倉'; }
       else if (fin) { res.state = 'closed'; res.exit_t = orbHM(last[0]); res.exit = last[4]; res.reason = orbHM(last[0]) + ' 收盤平倉（結算日）'; }
       else res.last = last[4];
     }
@@ -107,6 +107,7 @@ function orbUpdate(res, now) {
   var D = orbCompute(res, now);
   var sd = sheet(ORB.DATA, true);
   sd.getRange(1, 1).setValue(JSON.stringify(D));
+  if (!sd.isSheetHidden()) sd.hideSheet();
   orbRender(D);
   return D;
 }
@@ -141,6 +142,5 @@ function orbRender(D) {
   sh.clearContents();
   if (sh.getMaxRows() < rows.length) sh.insertRowsAfter(sh.getMaxRows(), rows.length - sh.getMaxRows());
   if (sh.getMaxColumns() < 9) sh.insertColumnsAfter(sh.getMaxColumns(), 9 - sh.getMaxColumns());
-  sh.getRange(1, 1, rows.length, 9).setNumberFormat('@').setValues(rows.map(function (r) { return r.map(String); }));
-  sh.getRange(1, 1).setFontSize(14).setFontWeight('bold');
+  sh.getRange(1, 1, rows.length, 9).setValues(rows);
 }

@@ -115,7 +115,7 @@ def run_day(bars, atr, final=False):
         else:
             last = after[-1]
             if last[0].time() >= CLOSE_BAR:
-                res.update(state="closed", exit_t=last[0], exit=last[4], reason="13:44 收盤平倉")
+                res.update(state="closed", exit_t=last[0], exit=last[4], reason="收盤平倉")
             elif final:   # 結算日舊月 13:30 就收，或資料不完整：用最後一根收盤
                 res.update(state="closed", exit_t=last[0], exit=last[4], reason=f"{last[0]:%H:%M} 收盤平倉（結算日）")
             else:
