@@ -28,12 +28,17 @@ function webBuild_() {
       opts = sh.getRange(2, 3, sh.getLastRow() - 1, 1).getValues().filter(function (r) { return r[0]; })
         .map(function (r) { return JSON.parse(r[0]); });
   } catch (err) { opts = []; }
+  var orb = null;   // 2026-12-15 加：當沖（開盤區間突破）結果，orb.gs 存在「資料_當沖」A1
+  try {
+    var so = ss.getSheetByName('資料_當沖');
+    if (so) orb = JSON.parse(so.getRange(1, 1).getValue() || 'null');
+  } catch (err) { orb = null; }
   var live = rows('即時訊號');
   var m = String((live[1] || [])[5] || '').match(/\d{4}-\d\d-\d\d \d\d:\d\d/);
   return JSON.stringify({
     ok: true,
     updated: m ? m[0] : '',                                                       // 試算表上次算完的台北時間
     served: new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' '),
-    live: live, trades: rows('成交紀錄'), status: rows('說明與狀態'), options: opts
+    live: live, trades: rows('成交紀錄'), status: rows('說明與狀態'), options: opts, orb: orb
   });
 }
