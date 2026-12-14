@@ -15,7 +15,7 @@
   var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
   var bar = document.createElement('div'); bar.id = 'tm-local';
   var here = location.pathname.replace(/^\//, '') || 'live.html';
-  var links = [['live.html', '即時訊號'], ['trades.html', '成交紀錄'], ['options.html', '週選'], ['strategy.html', '前測']]
+  var links = [['live.html', '即時訊號'], ['trades.html', '成交紀錄'], ['options.html', '週選'], ['orb.html', '當沖'], ['strategy.html', '前測']]
     .map(function (l) { return '<a href="/' + l[0] + '"' + (here === l[0] ? ' class="on"' : '') + '>' + l[1] + '</a>'; }).join('　');
   bar.innerHTML = '<b>🦍 本機版</b><span>' + links + '</span>' +
     '<button data-job="live">立即更新</button><button data-job="daily">收今天資料</button><button data-job="save" class="save">存到 GitHub</button>' +

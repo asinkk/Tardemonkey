@@ -14,6 +14,7 @@
 | `strategy/collect_option_ticks.py` | 下載期交所前 30 個交易日選擇權每筆成交，只留台指選擇權 TXO（月選＋週三/週五週選，含夜盤），xz 壓縮存到 `history/txo_ticks/`（一天約 0.5–1.4 MB） |
 | `strategy/live.py` | 即時訊號頁：history＋期交所即時 1 分K，算 v3 限時段目前的部位、停損與進場條件，輸出 `docs/live.html`、`docs/live.json`、`docs/trades.html` |
 | `strategy/trades_page.py` | 歷史成交紀錄頁 `docs/trades.html`，只列 2026-09-21 起有完整日夜盤資料的成交（由 `live.py` 產生） |
+| `strategy/orb.py` | 開盤區間突破（日盤當沖，A 版）：08:45–09:44 區間，09:45–12:59 先破哪邊做哪邊，多單區間 0.5–0.8 倍日 ATR、空單 ≥ 0.3 倍，停損停利各 1 ATR，13:44 平倉；由 `live.py` 每次一起算，輸出 `docs/orb.html`、`docs/orb.json`（前測 2026-12-15 起） |
 | `strategy/forward.py` | v3 前測（2026/11/9 起算），輸出 `docs/strategy.html`、`history/forward_trades.csv` |
 
 ```
