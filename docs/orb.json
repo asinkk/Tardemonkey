@@ -1,28 +1,19 @@
 {
- "generated": "2026-12-24 14:19",
- "now": "2026-12-24 14:19",
+ "generated": "2026-12-24 17:31",
+ "now": "2026-12-24 17:31",
  "source": "本機",
  "forward_start": "2026-12-15",
  "today": {
-  "date": "2026-12-23",
-  "state": "closed",
-  "hi": 39094.0,
-  "lo": 38021.0,
-  "rng": 1073.0,
-  "atr": 1576.76,
-  "ratio": 0.68,
-  "entry": 38021.0,
-  "stop": 39597.76,
-  "target": 36444.24,
-  "exit": 37391.0,
-  "pts": 627.0,
-  "long_ok": true,
-  "short_ok": true,
-  "side": -1,
-  "reason": "收盤平倉",
-  "twd": 6220,
-  "entry_t": "09:45",
-  "exit_t": "13:44"
+  "date": "2026-12-24",
+  "state": "none",
+  "hi": 38190.0,
+  "lo": 37777.0,
+  "rng": 413.0,
+  "atr": 1591.92,
+  "ratio": 0.26,
+  "long_ok": false,
+  "short_ok": false,
+  "why": "09:45 先突破高點，但區間 0.26 倍 ATR 不在做多範圍（0.5–0.8），當天不做"
  },
  "trades": [
   {
@@ -803,7 +794,7 @@
    "exit_t": "13:44"
   }
  ],
- "skipped": 25,
+ "skipped": 26,
  "rules": {
   "long": [
    0.5,
