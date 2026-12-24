@@ -1,21 +1,13 @@
 {
- "generated": "2026-12-24 14:32",
- "prev_generated": "2026-12-24 14:19",
- "gap": [],
+ "generated": "2026-12-24 17:31",
+ "prev_generated": "2026-12-24 14:32",
+ "gap": [
+  "12-24 15:00"
+ ],
  "last_price": 38306.0,
- "history_last": "2026-12-24 04:59",
- "live_minutes_added": 300,
- "live": {
-  "日盤": {
-   "symbol": "TXFA7-F",
-   "name": "臺指期017",
-   "last": 38306.0,
-   "ref": 37364.0,
-   "date": "20261224",
-   "last_minute": "2026-12-24 13:44",
-   "minutes": 300
-  }
- },
+ "history_last": "2026-12-24 13:45",
+ "live_minutes_added": 0,
+ "live": {},
  "v3": {
   "bar": "2026-12-24 12:45",
   "bar_end": "13:45",
@@ -1159,7 +1151,7 @@
   }
  },
  "brk30": {
-  "generated": "2026-12-24 14:32",
+  "generated": "2026-12-24 17:31",
   "source": "本機",
   "forward_start": "2026-12-24 15:00",
   "night": "22:00–00:30",
