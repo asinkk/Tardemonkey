@@ -1,6 +1,7 @@
 """即時策略看板：台指期 v3（60 分K）目前的訊號、部位、停損與進場條件，兩組並列：
   - 限時段：只在日盤 08:45–11:45、夜盤 21:00–23:00（美國冬令 22:00–00:00）開始的 60 分K 開新倉
   - 不限時段：任何時間收完的 60 分K 都能開新倉（2026-12-11 加）
+下面另外並列「30 分K 突破」（strategy/brk30.py，2026-12-24 加），規則獨立，不影響 v3。
 
 資料：
   - history/tx_1min/：每天台北 06:32 存的期交所每筆成交（轉成 1 分K）
@@ -22,6 +23,7 @@ import option_signal
 import options_page
 import collect_ticks
 import orb
+import brk30
 
 MIS = "https://mis.taifex.com.tw/futures/api/"
 MONTHS = "ABCDEFGHIJKL"
@@ -306,6 +308,7 @@ def main():
     tmp, hist_last, added = merged_dir(a.src, sessions)
     try:
         rows = build(tmp, verbose=False)
+        rows30 = build(tmp, 30, verbose=False)
         m1 = build(tmp, 1, verbose=False)   # 換月調整後的 1 分K，找停損觸價時間用
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -322,6 +325,14 @@ def main():
         r["checks"] = v3_checks(hb, r["ind"], len(T) - 1, allowed)
         refine_times(r["trades"], m1)
         res[key] = r
+
+    # 30 分K 突破：獨立策略，出錯不擋 v3
+    b30 = tuple([r[k] for r in rows30] for k in range(5))
+    try:
+        d30 = brk30.summary(evaluate(b30, brk30.run, brk30.STEP), b30, m1, now, last_c, prev_gen)
+    except Exception as e:
+        print("30 分K 突破計算失敗：", repr(e))
+        d30 = None
 
     def pos_info(r):
         x = r["pos"]
@@ -389,13 +400,14 @@ def main():
         data[key] = {"bar": f"{T[-1]:%Y-%m-%d %H:%M}", "bar_end": f"{v3_end:%H:%M}", "forming": v3_forming,
                      "pos": pos_info(r), "sig": sig_info(r), "checks": r["checks"], "record": rec(r), "events": events(r),
                      "levels": levels}
+    data["brk30"] = d30
     os.makedirs(a.out, exist_ok=True)
     json.dump(data, open(os.path.join(a.out, "live.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1, default=str)
     open(os.path.join(a.out, "live.html"), "w", encoding="utf-8").write(render(data, now))
     tx = [trade_row(x, last_c) for x in res["v3"]["trades"] if x["entry_t"] >= TRADES_START]
     tx_all = [trade_row(x, last_c) for x in res["v3all"]["trades"] if x["entry_t"] >= TRADES_START]
     open(os.path.join(a.out, "trades.html"), "w", encoding="utf-8").write(
-        trades_page.render(tx, now, last_c, f"{max(T[0], TRADES_START):%Y-%m-%d}", (CAP, MULT, FEE, COST), tx_all))
+        trades_page.render(tx, now, last_c, f"{max(T[0], TRADES_START):%Y-%m-%d}", (CAP, MULT, FEE, COST), tx_all, d30))
     # 開盤區間突破（日盤當沖）頁：只用日盤 1 分K，出錯不擋 v3
     try:
         orb.update(m1, now, a.out, os.path.join(here, ".."))
@@ -591,15 +603,19 @@ footer {{ margin:20px 0 40px; }}
 <div id="v3rec">{record_html("v3（限時段）模擬交易紀錄", d["v3"]["record"])}</div>
 <div id="v3allrec">{record_html("v3（不限時段）模擬交易紀錄", d["v3all"]["record"])}</div>
 </div>
+<div class="cols">
+<div id="brk30card"></div>
+<div id="brk30rec"></div>
+</div>
 <footer>
 <p class="note">這頁打開時會去 Google 試算表抓最新結果（試算表的 Apps Script 定時自己跟期交所抓 1 分K、算 v3），網頁開著每 5 分鐘再抓一次，
 資料只看 Google 試算表；上方會標明試算表計算時間。請看「資料到」時間，不要拿這頁當下單依據。
 每次計算都從頭重算 K 棒、部位與停損，所以中間漏跑幾次不會漏掉 K 棒，也不會漏掉停損。</p>
-<p class="note">「形成中」表示那根 K 還沒收完，條件是用現價先算，收K前都可能變。訊號要等 60 分K 收完、下一根開盤才進場。
+<p class="note">「形成中」表示那根 K 還沒收完，條件是用現價先算，收K前都可能變。訊號要等那根 K（v3 是 60 分K，突破版是 30 分K）收完、下一根開盤才進場。
 試算：本金 20 萬、1 口微台（每點 10 元）、每次下單 25 元；R 是以初始停損點數為 1 的倍數。</p>
-<p class="note"><b>資料：訊號、部位、停損都只用台指期近月（TX）日盤＋夜盤 60 分K</b>：期交所每筆成交轉 1 分K（history 到 {esc(d['history_last'])}）＋期交所即時 1 分K。
+<p class="note"><b>資料：訊號、部位、停損都只用台指期近月（TX）日盤＋夜盤</b>：期交所每筆成交轉 1 分K（history 到 {esc(d['history_last'])}）＋期交所即時 1 分K。
 規則：<code>strategy/v3.py</code> 的 V3，限時段版開倉時段用 <code>backtest.tx_revised</code>，不限時段版任何時間都可開倉（其他規則相同）。
-週選即時訊號頁仍跟著限時段版。
+週選即時訊號頁仍跟著限時段版。30 分K 突破的規則在 <code>strategy/brk30.py</code>，跟 v3 互不影響。
 <a href="trades.html">歷史成交紀錄</a>・<a href="options.html">週選即時訊號</a>・<a href="orb.html">開盤區間突破</a>・<a href="strategy.html">v3 前測（每日）</a></p>
 </footer>
 </main>
@@ -622,6 +638,8 @@ footer {{ margin:20px 0 40px; }}
   }}
 }})();
 </script>
+<script type="application/json" id="brk30-data">{trades_page.json_tag(d["brk30"])}</script>
+<script src="brk30.js"></script>
 <script src="sheet.js"></script>
 </body></html>
 """
