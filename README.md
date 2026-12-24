@@ -15,6 +15,7 @@
 | `strategy/live.py` | 即時訊號頁：history＋期交所即時 1 分K，算 v3 限時段目前的部位、停損與進場條件，輸出 `docs/live.html`、`docs/live.json`、`docs/trades.html` |
 | `strategy/trades_page.py` | 歷史成交紀錄頁 `docs/trades.html`，只列 2026-09-21 起有完整日夜盤資料的成交（由 `live.py` 產生） |
 | `strategy/orb.py` | 開盤區間突破（日盤當沖，A 版）：08:45–09:44 區間，09:45–12:59 先破哪邊做哪邊，多單區間 0.5–0.8 倍日 ATR、空單 ≥ 0.3 倍，停損停利各 1 ATR，13:44 平倉；由 `live.py` 每次一起算，輸出 `docs/orb.html`、`docs/orb.json`（前測 2026-12-15 起）。網頁版資料來自試算表的 `gsheet/orb.gs`（同樣規則，結果存「資料_當沖」A1，`web.gs` 一起回傳） |
+| `strategy/brk30.py` | 30 分K 突破（跟 v3 並列、抓 5–10 小時的趨勢）：收盤突破前 16 根高低點進場，停損 2 ATR、賺 1R 保本、3R 停利、最多抱 20 根；由 `live.py` 每次一起算，放在 `docs/live.json` 的 `brk30`，`docs/brk30.js` 畫在即時訊號頁與成交紀錄頁（前測 2026-12-24 夜盤起）。網頁版資料來自試算表的 `gsheet/brk30.gs`（同樣規則） |
 | `strategy/forward.py` | v3 前測（2026/11/9 起算），輸出 `docs/strategy.html`、`history/forward_trades.csv` |
 
 ```

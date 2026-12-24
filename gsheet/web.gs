@@ -33,12 +33,14 @@ function webBuild_() {
     var so = ss.getSheetByName('資料_當沖');
     if (so) orb = JSON.parse(so.getRange(1, 1).getValue() || 'null');
   } catch (err) { orb = null; }
+  var brk = null;   // 2026-12-24 加：30 分K 突破結果，brk30.gs 存在「資料_30分」A 欄
+  try { brk = brkLoad(); } catch (err) { brk = null; }
   var live = rows('即時訊號');
   var m = String((live[1] || [])[5] || '').match(/\d{4}-\d\d-\d\d \d\d:\d\d/);
   return JSON.stringify({
     ok: true,
     updated: m ? m[0] : '',                                                       // 試算表上次算完的台北時間
     served: new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' '),
-    live: live, trades: rows('成交紀錄'), status: rows('說明與狀態'), options: opts, orb: orb
+    live: live, trades: rows('成交紀錄'), status: rows('說明與狀態'), options: opts, orb: orb, brk30: brk
   });
 }

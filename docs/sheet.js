@@ -139,7 +139,12 @@
     var cardAll = v3Card(rows, /^v3・60 分K（不限時段）$/), recAll = v3Record(rows, /^v3（不限時段）模擬交易紀錄/, 'v3（不限時段）模擬交易紀錄');
     if ($('#v3allcard')) $('#v3allcard').innerHTML = cardAll || missing.replace('%s', 'v3・60 分K（不限時段）');
     if ($('#v3allrec')) $('#v3allrec').innerHTML = recAll || (cardAll ? '' : missing.replace('%s', 'v3（不限時段）模擬交易紀錄'));
+    draw30(d);
     staleCheck(d.updated, '試算表');
+  }
+  // 30 分K 突破（2026-12-24 加）：試算表 brk30.gs 算好的 JSON，交給 brk30.js 畫
+  function draw30(d) {
+    if (typeof brk30Draw === 'function') brk30Draw(d.brk30, 'Google 試算表還沒有 30 分K 突破的資料（Apps Script 還沒加 brk30.gs），下面暫時看不到。');
   }
 
   // ---------- 成交紀錄頁：試算表「成交紀錄」分頁的台指期 v3 區塊 ----------
@@ -147,10 +152,11 @@
     var rows = d.trades || [], a = findRow(rows, /^台指期・/);
     var html = txLedger(rows, findRow(rows, /^v3・60 分K$/, a + 1), 'v3・60 分K（限時段）');
     if (!html) throw new Error('成交紀錄分頁找不到 v3 區塊');
+    draw30(d);
     $('#tx-v3').innerHTML = html;
     if ($('#tx-v3all')) $('#tx-v3all').innerHTML = txLedger(rows, findRow(rows, /^v3・60 分K（不限時段）$/, a + 1), 'v3・60 分K（不限時段）') ||
       '<section class="card"><h2>v3・60 分K（不限時段）</h2><p class="note">Google 試算表還沒有不限時段版的資料（試算表的 Apps Script 還沒換成新版），下面暫時看不到。</p></section>';
-    if ($('#hdr-asof')) $('#hdr-asof').textContent = 'v3 60 分K（限時段／不限時段）每一筆模擬交易・Google 試算表算於台北 ' + d.updated + '（' + ageText(d.updated) + '）' +
+    if ($('#hdr-asof')) $('#hdr-asof').textContent = 'v3 60 分K（限時段／不限時段）與 30 分K 突破每一筆模擬交易・Google 試算表算於台北 ' + d.updated + '（' + ageText(d.updated) + '）' +
       (cell(rows[1], 0).match(/台指期持倉以現價 [\d,]+ 計/) || [''])[0].replace(/^/, '・').replace(/^・$/, '');
   }
   function txLedger(rows, s, title) {
