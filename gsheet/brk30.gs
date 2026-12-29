@@ -13,14 +13,15 @@ computeAll = function (input) {
   var res = __brkOrigComputeAll.apply(this, arguments);
   try {
     var p = getProp('prevGen');
-    res.brk30 = brkSummary(buildBars(input.files, 30), buildBars(input.files, 1), input.now, res.lastC, p ? +p : null);
+    res.brkBars = buildBars(input.files, 30);   // 走勢圖用
+    res.brk30 = brkSummary(res.brkBars, buildBars(input.files, 1), input.now, res.lastC, p ? +p : null);
   } catch (e) { console.log('30 分K 突破計算失敗：' + e.message + '\n' + e.stack); }
   return res;
 };
 var __brkOrigRenderTrades = renderTrades;
 renderTrades = function (d, res, now) {
   var r = __brkOrigRenderTrades.apply(this, arguments);
-  try { if (res.brk30) brkSave(res.brk30); } catch (e) { console.log('30 分K 突破存檔失敗：' + e.message + '\n' + e.stack); }
+  try { if (res.brk30) brkSave(res.brk30, res.brkBars); } catch (e) { console.log('30 分K 突破存檔失敗：' + e.message + '\n' + e.stack); }
   return r;
 };
 
@@ -125,14 +126,14 @@ function brkSummary(rows, m1, now, lastC, prevGen) {
           pos: pos, sig: sig, checks: brkChecks(b, atr, i), events: events, trades: trades.map(function (y) { return brkRow(y, lastC); })};
 }
 
-function brkSave(D) {
+function brkSave(D, bars) {
   var s = JSON.stringify(D), parts = [];
   for (var k = 0; k < s.length; k += BRK.CHUNK) parts.push(["'" + s.slice(k, k + BRK.CHUNK)]);   // 前面的 ' 讓試算表一律當文字
   var sd = sheet(BRK.DATA, true);
   sd.clearContents();
   sd.getRange(1, 1, parts.length, 1).setValues(parts);
   if (!sd.isSheetHidden()) sd.hideSheet();
-  brkRender(D);
+  brkRender(D, bars);
 }
 // web.gs 用：把分格的 JSON 接回來
 function brkLoad() {
@@ -141,34 +142,200 @@ function brkLoad() {
   return JSON.parse(sd.getRange(1, 1, sd.getLastRow(), 1).getValues().map(function (r) { return r[0]; }).join('') || 'null');
 }
 
-// 「30分突破」分頁：簡單表格（網頁版用 JSON 自己畫）
-function brkRender(D) {
-  var W = 9, rows = [], p = D.pos, s = D.sig;
-  function add(a) { while (a.length < W) a.push(''); rows.push(a); }
-  add(['30 分K 突破', p ? '持' + p.side + '單' : '空手']);
-  add(['算於台北 ' + D.generated + '・最後一根 30 分K ' + D.bar + (D.forming ? ' 形成中（' + D.bar_end + ' 收）' : ' 已收完')]);
-  add(['日盤 08:45–12:15、夜盤 ' + D.night + ' 開始的 K 才開新倉；停損 2 ATR、賺 1R 保本、3R 停利、最多抱 20 根']);
-  D.events.forEach(function (e) { add(['上次更新之後：' + e]); });
-  if (s) add([(D.forming ? '形成中：若以現價收K' : '訊號 ' + s.at + ' 成立') + '，做' + s.side + ' → 下一根開盤進場', '', '', '參考價', s.entry, '停損', s.stop, '停利', s.target]);
-  if (p) {
-    if (p.pending) add(['⚠ ' + p.pending + '：下一根 K 開盤出場' + (D.forming ? '（收K時再確認）' : '')]);
-    add(['進場', p.entry_t, p.entry, '目前停損', p.stop, '停利', p.target, '未實現點', p.pts]);
-    add([(p.be ? '已保本' : '收盤到 ' + p.be_at + ' 就保本') + '；已抱 ' + p.held + ' 根，再 ' + Math.max(0, p.left) + ' 根沒碰到停損停利就出場']);
+// 「30分突破」分頁：版面、顏色跟「總覽」一致（pro.gs 的 PRO）。整頁先排成陣列再一次寫入，更新才不會慢。
+// 欄位：A、N 是邊界，B～M 十二欄；走勢圖資料放在隱藏的 T～Y 欄。
+function brkRender(D, bars) {
+  var W = 14, NB = 120, p = D.pos, s = D.sig, last = bars[bars.length - 1][4];
+  var side = p ? (p.side === '多' ? 1 : -1) : 0, V = [], S = [], merges = [], across = [], boxes = [], lines = [], heights = {};
+  function col(x) { return x > 0 ? PRO.RED : x < 0 ? PRO.GRN : PRO.NAVY; }
+  function n0(x, plus) { return fnum(x, 0, plus); }
+  function row(r) {
+    while (V.length < r) {
+      V.push(new Array(W).fill(''));
+      S.push(Array.from({length: W}, function () { return {bg: '#ffffff', color: PRO.NAVY, size: 9, bold: 'normal', align: 'left', fmt: '@'}; }));
+    }
   }
-  add(['前 16 根最高', D.hi, '最低', D.lo, 'ATR', D.atr]);
-  [['前測（' + D.forward_start.slice(0, 10) + ' 夜盤起）', '前測'], ['前測開始前的回測（規則就是用這段挑的，會偏樂觀）', '回測']].forEach(function (g) {
-    var list = D.trades.filter(function (x) { return x.phase === g[1]; }), closed = list.filter(function (x) { return !x.open; });
-    add([]);
-    add([g[0] + '：已出場 ' + closed.length + ' 筆、賺 ' + closed.filter(function (x) { return x.r > 0.1; }).length + ' 筆、合計 ' +
-         fnum(pySum(closed.map(function (x) { return x.r; })), 1, true) + 'R']);
-    add(['進場', '方向', '進場價', '初始停損', '出場', '出場價', '原因', 'R', '微台(元)']);
-    list.slice().reverse().forEach(function (x) {
-      add([x.entry_t, x.side, x.entry, x.stop0, x.open ? '持倉中' : x.exit_t, x.exit, x.why, x.r, x.twd]);
+  // 寫一格（c1～c2 合併）：字串一律當文字，才不會被試算表猜成日期
+  function put(r, c1, c2, v, o) {
+    o = o || {}; row(r);
+    V[r - 1][c1 - 1] = v;
+    for (var c = c1; c <= c2; c++) {
+      var q = S[r - 1][c - 1];
+      if (o.bg) q.bg = o.bg;
+      if (o.color) q.color = o.color;
+      if (o.size) q.size = o.size;
+      if (o.bold) q.bold = 'bold';
+      if (o.align) q.align = o.align;
+      if (typeof v === 'number') q.fmt = o.fmt || '#,##0';
+    }
+    if (c2 > c1 && !o.across) merges.push([r, c1, o.rows || 1, c2 - c1 + 1]);
+  }
+  function fill(r1, r2, c1, c2, bg) { row(r2); for (var r = r1; r <= r2; r++) for (var c = c1; c <= c2; c++) S[r - 1][c - 1].bg = bg; }
+  function section(r, c1, c2, t) { fill(r, r, c1, c2, PRO.NAVY2); put(r, c1, c2, '  ' + t, {color: '#ffffff', bold: true, size: 10}); }
+
+  // ---- 標題
+  fill(2, 3, 2, 13, PRO.NAVY);
+  put(2, 2, 9, '台指期　30 分K 突破', {size: 16, bold: true, color: '#ffffff'});
+  put(2, 10, 13, '抓 5～10 小時的趨勢', {color: PRO.SUB, align: 'right'});
+  put(3, 2, 13, '資料更新 ' + D.generated + '　｜　最後一根 ' + D.bar + (D.forming ? '（形成中，' + D.bar_end + ' 收）' : '（已收完）'), {color: PRO.SUB});
+  heights[2] = 34; heights[3] = 22;
+
+  // ---- 重點卡片
+  function card(k, title, big, small, o) {
+    var a = 2 + k * 3, b = a + 2, w = o && o.fill;
+    fill(5, 8, a, b, w || PRO.BG); boxes.push([5, a, 4, 3]);
+    put(5, a, b, title, {color: w ? '#ffffff' : PRO.GREY});
+    put(6, a, b, big, {size: 22, bold: true, color: w ? '#ffffff' : (o && o.color), rows: 2});
+    put(8, a, b, small, {color: w ? '#ffffff' : PRO.GREY});
+  }
+  row(8); heights[6] = 24; heights[7] = 24;
+  if (p) {
+    card(0, '目前部位', side > 0 ? '多單' : '空單', p.entry_t + ' @ ' + n0(p.entry), {fill: side > 0 ? PRO.RED : PRO.GRN});
+    card(1, '浮動損益', n0(p.pts, true) + ' 點', '現價 ' + n0(last) + '　每口 ' + n0(p.twd, true) + ' 元', {color: col(p.pts)});
+    card(2, p.be ? '停損（已保本）' : '停損', n0(p.stop), '距離 ' + n0(p.to_stop) + ' 點');
+    card(3, '停利（3R）', n0(p.target), '距離 ' + n0(p.to_target) + ' 點');
+  } else {
+    card(0, '目前部位', '空手', s ? '有新訊號' : '等待突破');
+    card(1, '最新價', n0(last), 'ATR ' + n0(D.atr) + ' 點');
+    card(2, '做多：收盤突破', n0(D.hi), last > D.hi ? '現價已突破 ' + n0(last - D.hi) + ' 點' : '還差 ' + n0(D.hi - last) + ' 點', {color: PRO.RED});
+    card(3, '做空：收盤跌破', n0(D.lo), last < D.lo ? '現價已跌破 ' + n0(D.lo - last) + ' 點' : '還差 ' + n0(last - D.lo) + ' 點', {color: PRO.GRN});
+  }
+
+  // ---- 左：訊號／部位　右：條件
+  section(10, 2, 7, p ? '持倉狀況' : '進場訊號'); section(10, 8, 13, '進場條件（最後一根 K）');
+  row(16); boxes.push([11, 2, 6, 6], [11, 8, 6, 6]); heights[11] = 26;
+  var L = [], ev = D.events.length ? '上次更新後：' + D.events[D.events.length - 1] : '';
+  if (p) {
+    var held = Math.max(0, Math.min(BRK.MAX, p.held)), bar = new Array(held + 1).join('■') + new Array(BRK.MAX - held + 1).join('□');
+    L.push(p.pending ? ['⚠ 下一根開盤出場' + (D.forming ? '（收K再確認）' : ''), PRO.ACC] : [(side > 0 ? '▲ 多單' : '▼ 空單') + '續抱', col(side)]);
+    L.push([p.pending ? '原因：' + p.pending : (p.be ? '已保本，停損在 ' + n0(p.stop) : '收盤到 ' + n0(p.be_at) + ' 就把停損移到保本')]);
+    L.push(['初始停損 ' + n0(p.stop0) + '　風險 1R ＝ ' + n0(p.R) + ' 點']);
+    L.push([bar, PRO.NAVY2, 12]);
+    L.push(['已抱 ' + p.held + ' / ' + BRK.MAX + ' 根，再 ' + Math.max(0, p.left) + ' 根沒碰到就出場']);
+  } else if (s) {
+    var g = s.side === '多' ? 1 : -1;
+    L.push([(g > 0 ? '▲ 做多' : '▼ 做空') + '　' + (D.forming ? '訊號形成中' : '下一根開盤進場'), col(g)]);
+    L.push(['進場約 ' + n0(s.entry) + '　停損 ' + n0(s.stop) + '　停利 ' + n0(s.target)]);
+    L.push(['風險 1R ＝ ' + n0(s.R) + ' 點，1 口微台約 ' + n0(s.R * BRK.MULT) + ' 元']);
+    L.push([D.forming ? '⚠ K 棒還沒收完，' + D.bar_end + ' 收盤才算數' : '訊號 ' + s.at + ' 成立', PRO.ACC]);
+  } else {
+    L.push(['目前無訊號']);
+    L.push([D.forming ? '這根 ' + D.bar_end + ' 收完才判斷' : '等下一根 K']);
+    L.push(['可開新倉（K 棒開始時間）：']);
+    L.push(['日盤 08:45–12:15、夜盤 ' + D.night]);
+  }
+  while (L.length < 5) L.push(['']);
+  L.push([ev]);
+  L.forEach(function (x, i) { put(11 + i, 2, 7, x[0], i ? {color: x[1] || PRO.GREY, size: x[2] || 9} : {size: 13, bold: true, color: x[1]}); });
+  put(11, 8, 11, '條件', {bold: true, color: PRO.GREY, bg: PRO.BG});
+  put(11, 12, 12, '多', {bold: true, color: PRO.RED, bg: PRO.BG, align: 'center'});
+  put(11, 13, 13, '空', {bold: true, color: PRO.GRN, bg: PRO.BG, align: 'center'});
+  ['可進場時段', '收盤突破／跌破前 16 根', 'K 棒實體 ≥ 高低差一半', '實體 ≥ 0.5 ATR'].forEach(function (t, i) {
+    put(12 + i, 8, 11, t);
+    [['多', 12], ['空', 13]].forEach(function (q) {
+      var ok = D.checks[q[0]].items[i].ok;
+      put(12 + i, q[1], q[1], ok ? '✔' : '✘', {align: 'center', bold: ok, color: ok ? PRO.GRN : '#c0c4cc'});
     });
   });
-  var sh = sheet(BRK.SHEET);
-  sh.clearContents();
-  if (sh.getMaxRows() < rows.length) sh.insertRowsAfter(sh.getMaxRows(), rows.length - sh.getMaxRows());
-  if (sh.getMaxColumns() < W) sh.insertColumnsAfter(sh.getMaxColumns(), W - sh.getMaxColumns());
-  sh.getRange(1, 1, rows.length, W).setValues(rows);
+  lines.push([12, 8, 4, 6]);
+  put(16, 8, 13, '四項都打勾才進場；停損 ' + n0(D.checks['多'].R) + ' 點、停利 ' + n0(D.checks['多'].R * BRK.TGT) + ' 點', {color: PRO.GREY});
+
+  // ---- 走勢圖（18～35 列）
+  section(18, 2, 13, '近 ' + NB + ' 根 30 分K：收盤與前 ' + BRK.N + ' 根高低點' + (p ? '、停損、停利' : '')); row(36);
+
+  // ---- 績效
+  var G = ['前測', '回測'].map(function (k) {
+    var a = D.trades.filter(function (x) { return x.phase === k; }), c = a.filter(function (x) { return !x.open; }), eq = 0, pk = 0, dd = 0;
+    c.forEach(function (x) { eq += x.twd; pk = Math.max(pk, eq); dd = Math.min(dd, eq - pk); });
+    var t = c.map(function (x) { return x.twd; });
+    return {all: a, n: c.length, win: c.filter(function (x) { return x.r > 0.1; }).length, r: pySum(c.map(function (x) { return x.r; })), twd: eq, dd: dd,
+            best: c.length ? Math.max.apply(null, t) : 0, worst: c.length ? Math.min.apply(null, t) : 0};
+  });
+  section(37, 2, 13, '績效（1 口微台，已出場）');
+  put(38, 2, 5, '項目', {bold: true, color: PRO.GREY, bg: PRO.BG});
+  put(38, 6, 9, '前測（' + D.forward_start.slice(5, 10) + ' 夜盤起）', {bold: true, color: PRO.GREY, bg: PRO.BG, align: 'right'});
+  put(38, 10, 13, '回測（偏樂觀，僅供參考）', {bold: true, color: PRO.GREY, bg: PRO.BG, align: 'right'});
+  [['筆數', function (g) { return [g.n + ' 筆']; }],
+   ['勝率', function (g) { return [g.n ? Math.round(g.win / g.n * 100) + '%（賺 ' + g.win + ' 筆）' : '—']; }],
+   ['合計 R', function (g) { return g.n ? [fnum(g.r, 1, true) + ' R', g.r] : ['—']; }],
+   ['合計損益', function (g) { return g.n ? [n0(g.twd, true) + ' 元', g.twd] : ['—']; }],
+   ['最大回落', function (g) { return [g.n ? n0(g.dd) + ' 元' : '—']; }],
+   ['單筆最好／最差', function (g) { return [g.n ? n0(g.best, true) + ' ／ ' + n0(g.worst, true) + ' 元' : '—']; }]].forEach(function (q, i) {
+    put(39 + i, 2, 5, q[0]);
+    G.forEach(function (g, k) { var v = q[1](g); put(39 + i, 6 + k * 4, 9 + k * 4, v[0], {bold: true, align: 'right', color: v.length > 1 ? col(v[1]) : PRO.NAVY}); });
+  });
+  lines.push([39, 2, 6, 12]);
+
+  // ---- 交易紀錄（新的在上面）
+  var r = 46;
+  function table(title, list) {
+    section(r, 2, 13, title); r++;
+    [[2, 3, '進場', 'left'], [4, 4, '方向', 'center'], [5, 5, '進場價', 'right'], [6, 6, '停損', 'right'], [7, 8, '出場', 'center'], [9, 9, '出場價', 'right'],
+     [10, 11, '原因', 'center'], [12, 12, 'R', 'right'], [13, 13, '損益(元)', 'right']].forEach(function (h) {
+      put(r, h[0], h[1], h[2], {bold: true, color: PRO.GREY, bg: PRO.BG, align: h[3], across: true});
+    });
+    var r0 = r; r++;
+    list.slice().reverse().forEach(function (x, i) {
+      var c = x.side === '多' ? PRO.RED : PRO.GRN, u = {across: true, color: x.open ? PRO.ACC : PRO.NAVY}, num = {align: 'right'};
+      fill(r, r, 2, 13, x.open ? '#fff6dd' : i % 2 ? '#fafbfd' : '#ffffff');
+      put(r, 2, 3, x.entry_t, u);
+      put(r, 4, 4, x.side, {bold: true, color: c, align: 'center'});
+      put(r, 5, 5, x.entry, num); put(r, 6, 6, x.open ? x.stop : x.stop0, num);
+      put(r, 7, 8, x.open ? '持倉中' : x.exit_t, {across: true, color: u.color, align: 'center'});
+      put(r, 9, 9, x.open ? '' : x.exit, num);
+      put(r, 10, 11, x.why, {across: true, color: PRO.GREY, align: 'center'});
+      put(r, 12, 12, x.r, {align: 'right', bold: true, color: col(x.twd), fmt: '+0.00;-0.00;0.00'});
+      put(r, 13, 13, x.twd, {align: 'right', bold: true, color: col(x.twd), fmt: '+#,##0;-#,##0;0'});
+      r++;
+    });
+    if (!list.length) { put(r, 2, 13, '還沒有交易', {color: PRO.GREY}); r++; }
+    else [2, 7, 10].forEach(function (c) { across.push([r0, c, r - r0, 2]); });
+    lines.push([r0, 2, r - r0, 12]);
+    r++;
+  }
+  table('前測紀錄（' + D.forward_start.slice(0, 10) + ' 夜盤起）', G[0].all);
+  table('回測紀錄（規則就是用這段挑的，數字會偏樂觀）', G[1].all);
+  put(r, 2, 13, '規則：30 分K 收盤突破前 16 根高低點、實體夠大，下一根開盤進場；停損 2 ATR，收盤賺 1R 移到保本，賺 3R 停利，最多抱 20 根（10 小時）。金額已扣手續費，未扣滑價。',
+      {size: 8, color: '#a0a7b4', rows: 2});
+  row(r + 1);
+
+  // ---- 寫進試算表
+  var sh = sheet(BRK.SHEET), R = V.length, i, bd = SpreadsheetApp.BorderStyle;
+  if (sh.getMaxRows() < R) sh.insertRowsAfter(sh.getMaxRows(), R - sh.getMaxRows());
+  if (sh.getMaxColumns() < 25) sh.insertColumnsAfter(sh.getMaxColumns(), 25 - sh.getMaxColumns());
+  sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).breakApart().clear();
+  function m(k) { return S.map(function (a) { return a.map(function (q) { return q[k]; }); }); }
+  sh.getRange(1, 1, R, W).setNumberFormats(m('fmt')).setValues(V).setBackgrounds(m('bg')).setFontColors(m('color')).setFontSizes(m('size'))
+    .setFontWeights(m('bold')).setHorizontalAlignments(m('align')).setVerticalAlignment('middle').setFontFamily(FONT);
+  merges.forEach(function (q) { sh.getRange(q[0], q[1], q[2], q[3]).merge(); });
+  across.forEach(function (q) { sh.getRange(q[0], q[1], q[2], q[3]).mergeAcross(); });
+  boxes.forEach(function (q) { sh.getRange(q[0], q[1], q[2], q[3]).setBorder(true, true, true, true, false, false, PRO.BD, bd.SOLID); });
+  lines.forEach(function (q) { sh.getRange(q[0], q[1], q[2], q[3]).setBorder(null, null, true, null, null, true, PRO.BD, bd.DOTTED); });
+  sh.getRange(r, 2).setWrap(true).setVerticalAlignment('top');
+  for (i in heights) sh.setRowHeight(+i, heights[i]);
+  sh.setColumnWidth(1, 16); sh.setColumnWidths(2, 12, 74); sh.setColumnWidth(W, 16);
+  sh.setHiddenGridlines(true); sh.setFrozenRows(3); sh.setTabColor(PRO.ACC);
+
+  // ---- 走勢圖
+  var from = Math.max(BRK.N, bars.length - NB), X = [['時間', '收盤', '前16根高', '前16根低'].concat(p ? ['停損', '停利'] : [])], vals = [], on = false;
+  for (i = from; i < bars.length; i++) {
+    var hi = -Infinity, lo = Infinity;
+    for (var k = i - BRK.N; k < i; k++) { hi = Math.max(hi, bars[k][2]); lo = Math.min(lo, bars[k][3]); }
+    if (p && tFmt(bars[i][0]).slice(5) === p.entry_t) on = true;
+    X.push([tFmt(bars[i][0]).slice(5), bars[i][4], hi, lo].concat(p ? [on ? p.stop : '', on ? p.target : ''] : []));
+    vals.push(bars[i][4], hi, lo); if (on) vals.push(p.stop, p.target);
+  }
+  sh.getRange(1, 20, X.length, 1).setNumberFormat('@');
+  var data = sh.getRange(1, 20, X.length, X[0].length).setValues(X), ch = sh.getCharts(), b;
+  sh.hideColumns(20, 6);
+  b = (ch.length ? ch[0].modify() : sh.newChart()).clearRanges().addRange(data)
+    .setChartType(Charts.ChartType.LINE).setNumHeaders(1).setPosition(19, 2, 0, 4)
+    .setOption('width', 888).setOption('height', 350).setOption('legend', {position: 'bottom'})
+    .setOption('vAxes', {0: {viewWindow: {min: Math.floor(Math.min.apply(null, vals) / 200) * 200 - 200, max: Math.ceil(Math.max.apply(null, vals) / 200) * 200 + 200},
+                             format: '#,##0', gridlines: {color: '#e5e8ee'}}})
+    .setOption('hAxis', {showTextEvery: 20, slantedText: false})
+    .setOption('series', {0: {color: PRO.NAVY, lineWidth: 2}, 1: {color: '#e8a39a', lineWidth: 1.5}, 2: {color: '#93c9b0', lineWidth: 1.5},
+                          3: {color: PRO.ACC, lineWidth: 2, lineDashStyle: [6, 4]}, 4: {color: '#2f5fd0', lineWidth: 2, lineDashStyle: [6, 4]}})
+    .setOption('interpolateNulls', false);
+  if (ch.length) sh.updateChart(b.build()); else sh.insertChart(b.build());
 }
