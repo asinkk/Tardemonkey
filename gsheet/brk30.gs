@@ -318,11 +318,11 @@ function brkRender(D, bars) {
 
   // ---- 走勢圖
   var from = Math.max(BRK.N, bars.length - NB), X = [['時間', '收盤', '前16根高', '前16根低'].concat(p ? ['停損', '停利'] : [])], vals = [], on = false;
-  for (i = from; i < bars.length; i++) {
+  for (i = from; i < bars.length; i++) {   // 時間只標每 20 根一次，其餘留空，不然試算表會把標籤擠成直的
     var hi = -Infinity, lo = Infinity;
     for (var k = i - BRK.N; k < i; k++) { hi = Math.max(hi, bars[k][2]); lo = Math.min(lo, bars[k][3]); }
     if (p && tFmt(bars[i][0]).slice(5) === p.entry_t) on = true;
-    X.push([tFmt(bars[i][0]).slice(5), bars[i][4], hi, lo].concat(p ? [on ? p.stop : '', on ? p.target : ''] : []));
+    X.push([(i - from) % 20 ? '' : tFmt(bars[i][0]).slice(5), bars[i][4], hi, lo].concat(p ? [on ? p.stop : '', on ? p.target : ''] : []));
     vals.push(bars[i][4], hi, lo); if (on) vals.push(p.stop, p.target);
   }
   sh.getRange(1, 20, X.length, 1).setNumberFormat('@');
@@ -330,7 +330,7 @@ function brkRender(D, bars) {
   sh.hideColumns(20, 6);
   b = (ch.length ? ch[0].modify() : sh.newChart()).clearRanges().addRange(data)
     .setChartType(Charts.ChartType.LINE).setNumHeaders(1).setPosition(19, 2, 0, 4)
-    .setOption('width', 888).setOption('height', 350).setOption('legend', {position: 'bottom'})
+    .setOption('width', 898).setOption('height', 350).setOption('legend', {position: 'bottom'})
     .setOption('vAxes', {0: {viewWindow: {min: Math.floor(Math.min.apply(null, vals) / 200) * 200 - 200, max: Math.ceil(Math.max.apply(null, vals) / 200) * 200 + 200},
                              format: '#,##0', gridlines: {color: '#e5e8ee'}}})
     .setOption('hAxis', {showTextEvery: 20, slantedText: false})
