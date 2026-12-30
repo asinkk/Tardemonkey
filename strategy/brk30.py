@@ -16,6 +16,7 @@ from backtest import tx_revised, us_dst, COST
 
 N_BREAK, BODY_RNG, BODY_ATR = 16, 0.5, 0.5
 STOP_ATR, BE_R, TARGET_R, MAX_BARS = 2.0, 1.0, 3.0, 20
+N_CHART = 120                                      # 網頁走勢圖畫幾根
 WARMUP = 130                                       # 前 130 根只用來暖指標
 STEP = dt.timedelta(minutes=30)
 FORWARD_START = dt.datetime(2026, 12, 24, 15, 0)   # 規則 12/24 下午定案，當天夜盤起算前測
@@ -130,6 +131,15 @@ def checks(bars, atr, i):
     return out
 
 
+def chart(bars, pos):
+    """網頁走勢圖：近 120 根的收盤、前 16 根高低；on＝持倉進場那根在圖上的位置（沒持倉或不在圖上是 -1）。"""
+    T, C = bars[0], bars[4]
+    ix = range(max(N_BREAK, len(T) - N_CHART), len(T))
+    on = next((k for k, i in enumerate(ix) if pos and T[i] >= pos["entry_t"]), -1)
+    return {"t": [f"{T[i]:%m-%d %H:%M}" for i in ix], "c": [round(C[i]) for i in ix],
+            "hi": [round(level(bars, i, 1)) for i in ix], "lo": [round(level(bars, i, -1)) for i in ix], "on": on}
+
+
 def summary(res, bars, m1, now, last_c, prev_gen=None, source="本機"):
     """res：live.evaluate(bars, run, STEP) 的結果 → 網頁 docs/brk30.js 要畫的 JSON（試算表 gsheet/brk30.gs 輸出同樣格式）。"""
     T, atr = bars[0], res["ind"]["ATR"]
@@ -162,4 +172,5 @@ def summary(res, bars, m1, now, last_c, prev_gen=None, source="本機"):
     return {"generated": f"{now:%Y-%m-%d %H:%M}", "source": source, "forward_start": f"{FORWARD_START:%Y-%m-%d %H:%M}",
             "night": "21:00–23:30" if us_dst(now) else "22:00–00:30", "bar": f"{T[-1]:{fmt}}", "bar_end": f"{end:%H:%M}", "forming": now < end,
             "atr": round(atr[i]), "hi": round(level(bars, i, 1)), "lo": round(level(bars, i, -1)),
-            "pos": pos, "sig": sig, "checks": checks(bars, atr, i), "events": events, "trades": [row(x, last_c) for x in trades]}
+            "pos": pos, "sig": sig, "checks": checks(bars, atr, i), "events": events, "chart": chart(bars, res["pos"]),
+            "trades": [row(x, last_c) for x in trades]}

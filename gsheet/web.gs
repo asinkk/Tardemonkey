@@ -4,7 +4,7 @@
 function doGet(e) {
   var cache = CacheService.getScriptCache(), hit = cache.get('web_json');
   var body = hit || webBuild_();
-  if (!hit && body.length < 95000) cache.put('web_json', body, 60);   // 很多人同時開時，1 分鐘內共用一份
+  if (!hit) try { cache.put('web_json', body, 60); } catch (err) { }   // 很多人同時開時，1 分鐘內共用一份；超過快取上限 100KB 就不存
   var cb = e && e.parameter && e.parameter.callback;
   if (cb && /^[A-Za-z_$][\w$.]{0,60}$/.test(cb))
     return ContentService.createTextOutput(cb + '(' + body + ');').setMimeType(ContentService.MimeType.JAVASCRIPT);

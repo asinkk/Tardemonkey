@@ -34,10 +34,56 @@
     return '<section class="card"><div class="ch"><div><h2>30 分K 突破</h2><p class="sub">抓 5–10 小時的趨勢：收盤突破前 16 根（8 小時）高低點進場，賺 3R 停利，最多抱 20 根（10 小時）。日盤 08:45–12:15、夜盤 ' + esc(d.night) +
       ' 開始的 K 才開新倉</p></div><span class="state ' + (p ? (p.side === '多' ? 'long' : 'short') : 'flat') + '">' + (p ? '持' + p.side + '單' : '空手') + '</span></div>' +
       '<p class="sub">最後一根 30 分K：' + esc(d.bar) + ' 起' + (d.forming ? '，形成中（' + esc(d.bar_end) + ' 收）' : '，已收完') + '</p>' + h +
+      (d.chart && d.chart.t.length > 1 ? '<h3>近 ' + d.chart.t.length + ' 根 30 分K：收盤與前 16 根高低點' + (p ? '、停損、停利' : '') + '</h3><div id="brk30chart" style="position:relative"></div>' + legend(p && d.chart.on >= 0) : '') +
       '<p class="lv">前 16 根最高 ' + num(d.hi) + '・最低 ' + num(d.lo) + '・ATR ' + num(d.atr) + '</p>' +
       (p ? '<details><summary class="sub">進場條件明細（持倉中，不會再開新倉）</summary>' + chk + '</details>'
          : '<h3>進場條件（看最後一根 K' + (d.forming ? '，以現價計）' : '）') + '</h3>' + chk) + '</section>';
   }
+  // 近 120 根 30 分K：收盤、前 16 根高低，持倉時加停損、停利（跟試算表「30分突破」的圖一樣）。照實際寬度畫，手機上字才不會縮小
+  function legend(p) {
+    var it = function (c, t, dash) { return '<span style="display:inline-flex;align-items:center;gap:5px"><svg width="18" height="8" aria-hidden="true"><line x1="0" x2="18" y1="4" y2="4" style="stroke:var(' + c + ')" stroke-width="2"' + (dash ? ' stroke-dasharray="5 3"' : '') + '/></svg>' + t + '</span>'; };
+    return '<p class="sub" style="display:flex;flex-wrap:wrap;gap:2px 14px">' + it('--fg', '收盤') + it('--up', '前 16 根最高') + it('--dn', '前 16 根最低') + (p ? it('--warn', '停損', 1) + it('--accent', '停利', 1) : '') + '</p>';
+  }
+  function drawChart(el, d) {
+    var q = d.chart, p = q.on >= 0 ? d.pos : null, n = q.t.length, W = Math.max(260, el.clientWidth), H = W < 480 ? 230 : 270;
+    var all = q.c.concat(q.hi, q.lo, p ? [p.stop, p.target] : []), a = Math.min.apply(null, all), b = Math.max.apply(null, all);
+    var step = [50, 100, 200, 250, 500, 1000, 2000, 5000].filter(function (s) { return (b - a) / s <= 6; })[0] || 10000;
+    a = Math.floor(a / step) * step; b = Math.ceil(b / step) * step; if (a === b) b += step;
+    var L = 46, R = W - 8, T = 8, B = H - 22, g = '', i, v;
+    var x = function (k) { return L + (R - L) * k / Math.max(1, n - 1); }, y = function (z) { return B - (B - T) * (z - a) / (b - a); };
+    var txt = function (X, Y, s, an) { return '<text x="' + X.toFixed(1) + '" y="' + Y.toFixed(1) + '" text-anchor="' + an + '" font-size="12" style="fill:var(--muted)">' + s + '</text>'; };
+    for (v = a; v <= b; v += step) g += '<line x1="' + L + '" x2="' + R + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '" style="stroke:var(--line)"/>' + txt(L - 6, y(v) + 4, num(v), 'end');
+    // 時間軸標在每天第一根，太擠就跳過
+    for (var last = -99, k = 1; k < n; k++) if (q.t[k].slice(0, 5) !== q.t[k - 1].slice(0, 5)) {
+      g += '<line x1="' + x(k).toFixed(1) + '" x2="' + x(k).toFixed(1) + '" y1="' + B + '" y2="' + (B + 4) + '" style="stroke:var(--muted)"/>';
+      if (x(k) - last >= 46 && x(k) < R - 16) { g += txt(x(k), H - 4, q.t[k].slice(0, 5).replace('-', '/').replace(/^0/, ''), 'middle'); last = x(k); }
+    }
+    var line = function (z, c, w) { return '<path d="M' + z.map(function (u, m) { return x(m).toFixed(1) + ',' + y(u).toFixed(1); }).join('L') + '" fill="none" style="stroke:var(' + c + ')" stroke-width="' + w + '" stroke-linejoin="round"/>'; };
+    g += line(q.hi, '--up', 1.5) + line(q.lo, '--dn', 1.5) + line(q.c, '--fg', 2);
+    if (p) [[p.stop, '--warn'], [p.target, '--accent']].forEach(function (z) {   // 剛進場時線太短，至少畫 24 px
+      g += '<line x1="' + Math.min(x(q.on), R - 24).toFixed(1) + '" x2="' + R + '" y1="' + y(z[0]).toFixed(1) + '" y2="' + y(z[0]).toFixed(1) + '" style="stroke:var(' + z[1] + ')" stroke-width="2" stroke-dasharray="6 4"/>';
+    });
+    el.innerHTML = '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="近 ' + n + ' 根 30 分K 收盤與前 16 根高低點，最新 ' + num(q.c[n - 1]) + '" style="display:block;touch-action:pan-y">' + g +
+      '<line class="cx" y1="' + T + '" y2="' + B + '" style="stroke:var(--muted)" visibility="hidden"/><circle class="cd" r="4" style="fill:var(--fg)" visibility="hidden"/></svg>' +
+      '<div hidden style="position:absolute;top:6px;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12.5px;line-height:1.5;white-space:nowrap;font-variant-numeric:tabular-nums"></div>';
+    var svg = el.firstChild, tip = el.lastChild, cx = svg.querySelector('.cx'), cd = svg.querySelector('.cd');
+    var hide = function () { tip.hidden = true; cx.setAttribute('visibility', 'hidden'); cd.setAttribute('visibility', 'hidden'); };
+    svg.onpointermove = svg.onpointerdown = function (e) {
+      i = Math.max(0, Math.min(n - 1, Math.round((e.clientX - svg.getBoundingClientRect().left - L) / (R - L) * (n - 1))));
+      cx.setAttribute('x1', x(i)); cx.setAttribute('x2', x(i)); cx.setAttribute('visibility', 'visible');
+      cd.setAttribute('cx', x(i)); cd.setAttribute('cy', y(q.c[i])); cd.setAttribute('visibility', 'visible');
+      tip.innerHTML = esc(q.t[i]) + '<br>收盤 <b>' + num(q.c[i]) + '</b><br>前 16 根最高 ' + num(q.hi[i]) + '<br>前 16 根最低 ' + num(q.lo[i]) + (p && i >= q.on ? '<br>停損 ' + num(p.stop) + '・停利 ' + num(p.target) : '');
+      tip.hidden = false;
+      tip.style.left = Math.max(0, x(i) > W / 2 ? x(i) - tip.offsetWidth - 12 : x(i) + 12) + 'px';
+    };
+    svg.onpointerleave = svg.onpointercancel = hide;
+  }
+  var now30 = null, wide = 0;
+  function redraw() {
+    var el = document.getElementById('brk30chart');
+    if (el && now30 && el.clientWidth) { wide = el.clientWidth; drawChart(el, now30); }
+  }
+  window.addEventListener('resize', function () { var el = document.getElementById('brk30chart'); if (el && el.clientWidth !== wide) redraw(); });
   function sum(rows) {
     var o = {n: 0, win: 0, R: 0, twd: 0, un: 0};
     rows.forEach(function (x) { o.twd += x.twd; if (x.open) { o.un += x.twd; return; } o.n++; o.R += x.r; if (x.r > 0.1) o.win++; });
@@ -75,7 +121,7 @@
       put('brk30card', miss); put('brk30rec', ''); put('tx-brk30', miss);
       return;
     }
-    put('brk30card', card(d)); put('brk30rec', record(d)); put('tx-brk30', ledger(d));
+    now30 = d; put('brk30card', card(d)); redraw(); put('brk30rec', record(d)); put('tx-brk30', ledger(d));
   };
   var el = document.getElementById('brk30-data');
   if (el) window.brk30Draw(JSON.parse(el.textContent), '這次計算失敗，請看更新紀錄');

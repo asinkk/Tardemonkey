@@ -97,6 +97,15 @@ function brkChecks(b, atr, i) {
   });
   return out;
 }
+// 網頁走勢圖：近 120 根的收盤、前 16 根高低；on＝持倉進場那根在圖上的位置（沒持倉或不在圖上是 -1）
+function brkChart(b, pos) {
+  var o = {t: [], c: [], hi: [], lo: [], on: -1}, n = b[0].length;
+  for (var i = Math.max(BRK.N, n - 120); i < n; i++) {
+    if (pos && o.on < 0 && b[0][i] >= pos.entry_t) o.on = o.t.length;
+    o.t.push(tFmt(b[0][i]).slice(5)); o.c.push(pyRound(b[4][i])); o.hi.push(pyRound(brkLevel(b, i, 1))); o.lo.push(pyRound(brkLevel(b, i, -1)));
+  }
+  return o;
+}
 // rows、m1：buildBars 的 30 分K、1 分K
 function brkSummary(rows, m1, now, lastC, prevGen) {
   var b = [0, 1, 2, 3, 4].map(function (k) { return rows.map(function (r) { return r[k]; }); });
@@ -123,7 +132,8 @@ function brkSummary(rows, m1, now, lastC, prevGen) {
   });
   return {generated: tFmt(now), source: '試算表', forward_start: BRK.FWD, night: usDst(now) ? '21:00–23:30' : '22:00–00:30',
           bar: md(b[0][i]), bar_end: tFmt(end).slice(11), forming: now < end, atr: pyRound(atr[i]), hi: pyRound(brkLevel(b, i, 1)), lo: pyRound(brkLevel(b, i, -1)),
-          pos: pos, sig: sig, checks: brkChecks(b, atr, i), events: events, trades: trades.map(function (y) { return brkRow(y, lastC); })};
+          pos: pos, sig: sig, checks: brkChecks(b, atr, i), events: events, chart: brkChart(b, res.pos),
+          trades: trades.map(function (y) { return brkRow(y, lastC); })};
 }
 
 function brkSave(D, bars) {
