@@ -2,13 +2,26 @@
 // 這樣 GitHub 不用每半小時 commit。部署成「網頁應用程式」：執行身分＝我、存取權＝所有人。
 // 只讀試算表、不改任何東西；回傳各分頁「顯示出來的文字」＋週選紀錄 JSON。
 function doGet(e) {
-  var cache = CacheService.getScriptCache(), hit = cache.get('web_json');
-  var body = hit || webBuild_();
-  if (!hit) try { cache.put('web_json', body, 60); } catch (err) { }   // 很多人同時開時，1 分鐘內共用一份；超過快取上限 100KB 就不存
+  var cache = CacheService.getScriptCache(), body = webCacheGet_(cache);   // 很多人同時開時，1 分鐘內共用一份
+  if (!body) { body = webBuild_(); try { webCachePut_(cache, body); } catch (err) { } }
   var cb = e && e.parameter && e.parameter.callback;
   if (cb && /^[A-Za-z_$][\w$.]{0,60}$/.test(cb))
     return ContentService.createTextOutput(cb + '(' + body + ');').setMimeType(ContentService.MimeType.JAVASCRIPT);
   return ContentService.createTextOutput(body).setMimeType(ContentService.MimeType.JSON);
+}
+
+// 快取一格上限 100KB（中文一個字 3 bytes），所以切成每段 30000 字分開存；缺任何一段就當沒有
+function webCachePut_(cache, body) {
+  var o = {}, n = 0;
+  for (var k = 0; k < body.length; k += 30000) o['web_' + n++] = body.slice(k, k + 30000);
+  o.web_n = n + '|' + body.length;
+  cache.putAll(o, 60);
+}
+function webCacheGet_(cache) {
+  var m = String(cache.get('web_n') || '').split('|'), s = '';
+  if (m.length < 2) return null;
+  for (var i = 0; i < +m[0]; i++) { var p = cache.get('web_' + i); if (p === null) return null; s += p; }
+  return s.length === +m[1] ? s : null;
 }
 
 function webBuild_() {
@@ -35,12 +48,14 @@ function webBuild_() {
   } catch (err) { orb = null; }
   var brk = null;   // 2026-12-24 加：30 分K 突破結果，brk30.gs 存在「資料_30分」A 欄
   try { brk = brkLoad(); } catch (err) { brk = null; }
+  var dash = null;  // 2026-12-31 加：儀表板（docs/live.html）用的 v3 狀態與各策略走勢，dash.gs 存在「資料_儀表板」A 欄
+  try { dash = dashLoad(); } catch (err) { dash = null; }
   var live = rows('即時訊號');
   var m = String((live[1] || [])[5] || '').match(/\d{4}-\d\d-\d\d \d\d:\d\d/);
   return JSON.stringify({
     ok: true,
     updated: m ? m[0] : '',                                                       // 試算表上次算完的台北時間
     served: new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' '),
-    live: live, trades: rows('成交紀錄'), status: rows('說明與狀態'), options: opts, orb: orb, brk30: brk
+    live: live, trades: rows('成交紀錄'), status: rows('說明與狀態'), options: opts, orb: orb, brk30: brk, dash: dash
   });
 }

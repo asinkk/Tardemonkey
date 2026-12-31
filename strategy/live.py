@@ -8,15 +8,15 @@
   - 期交所 MIS 即時 1 分K（getChartData1M）：補上目前或最近一個日盤、夜盤還沒存進 history 的部分
 訊號、部位、停損全部只用台指期近月的日盤＋夜盤 60 分K。
 策略規則完全沿用 v3.run（V3），這裡只負責接資料、判斷最後一根 K 是否已收完、
-把結果整理成網頁。條件明細（✓/✗）是顯示用的重算，判斷進出場以 run() 的結果為準。
+把結果整理成 docs/live.json，由固定版面的儀表板 docs/live.html＋docs/dash.js 讀來畫。條件明細（✓/✗）是顯示用的重算，判斷進出場以 run() 的結果為準。
 
 用法：python strategy/live.py [--src history/tx_1min] [--out docs] [--offline]
 """
-import argparse, bisect, csv, datetime as dt, glob, html, json, os, shutil, sys, tempfile, urllib.request
+import argparse, bisect, csv, datetime as dt, glob, json, os, shutil, sys, tempfile, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_bars import build
-from backtest import indicators, tx_revised, us_dst, COST
+from backtest import indicators, tx_revised, COST
 import v3
 import trades_page
 import option_signal
@@ -401,16 +401,20 @@ def main():
                      "pos": pos_info(r), "sig": sig_info(r), "checks": r["checks"], "record": rec(r), "events": events(r),
                      "levels": levels}
     data["brk30"] = d30
+    data["session"] = session_state(now)
+    data["charts"] = {"v3": v3_chart(hb, ind)}
     os.makedirs(a.out, exist_ok=True)
-    json.dump(data, open(os.path.join(a.out, "live.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1, default=str)
-    open(os.path.join(a.out, "live.html"), "w", encoding="utf-8").write(render(data, now))
     tx = [trade_row(x, last_c) for x in res["v3"]["trades"] if x["entry_t"] >= TRADES_START]
     tx_all = [trade_row(x, last_c) for x in res["v3all"]["trades"] if x["entry_t"] >= TRADES_START]
     open(os.path.join(a.out, "trades.html"), "w", encoding="utf-8").write(
         trades_page.render(tx, now, last_c, f"{max(T[0], TRADES_START):%Y-%m-%d}", (CAP, MULT, FEE, COST), tx_all, d30))
     # 開盤區間突破（日盤當沖）頁：只用日盤 1 分K，出錯不擋 v3
     try:
-        orb.update(m1, now, a.out, os.path.join(here, ".."))
+        od = orb.to_json(orb.update(m1, now, a.out, os.path.join(here, "..")), now)
+        data["orb"] = od
+        if od["today"]:       # 儀表板的當沖走勢：最近一個日盤的 1 分K
+            day = [r for r in m1 if f"{r[0]:%Y-%m-%d}" == od["today"]["date"] and dt.time(8, 45) <= r[0].time() <= dt.time(13, 45)]
+            data["charts"]["orb"] = {"t": [f"{r[0]:%H:%M}" for r in day], "c": [round(r[4]) for r in day]}
     except Exception as e:
         print("開盤區間突破頁更新失敗：", repr(e))
     # 週選即時訊號頁：v3 每筆進場（加上剛收完 K、下一根才進場的訊號）對應要買的週選與分批停利
@@ -422,14 +426,26 @@ def main():
         od = option_signal.update(sigs, now, os.path.join(here, ".."), None if a.offline else post)
         od["v3"] = {"pos": ("多" if r["pos"]["side"] > 0 else "空") if r["pos"] else ""}
         od["forward_start"] = f"{option_signal.FORWARD_START:%Y-%m-%d}"
+        data["charts"]["opt"] = od.pop("chart")
+        keep = ("id", "target", "side", "strike", "cp", "entry", "peak", "last", "fills", "closed")
+        data["options"] = [{k: x.get(k) for k in keep} for x in od["trades"] if x["target"] == option_signal.TARGET]
         open(os.path.join(a.out, "options.html"), "w", encoding="utf-8").write(options_page.render(od, now))
     except Exception as e:   # 週選頁出錯不擋期貨訊號頁
         print("週選即時訊號頁更新失敗：", repr(e))
+    # 儀表板（docs/live.html，版面固定，不在這裡產生）的資料。最後才寫，當沖與週選出錯時其他部分照樣更新
+    json.dump(data, open(os.path.join(a.out, "live.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1, default=str)
     print(f"現價 {last_c:,.0f}；history 到 {hist_last}，補上即時 {added} 分鐘；" + "；".join(
         f"{NAMES[k]} {'持倉' if res[k]['pos'] else '空手'}{'、訊號' if res[k]['sig'] else ''}" for k, _ in STRATS))
 
 
-# ---------- 網頁 ----------
+def v3_chart(hb, ind, n=120):
+    """儀表板 60 分K 走勢圖：近 n 根收盤、EMA20、EMA60、布林通道。格式同 gsheet/dash.gs。"""
+    f = lambda z: [round(x) for x in z[-n:]]
+    band = [(m, s) for m, s in zip(ind["MID"], ind["SD"])][-n:]
+    return {"t": [f"{t:%Y-%m-%d %H:%M}" for t in hb[0][-n:]], "c": f(hb[4]), "E20": f(ind["E20"]), "E60": f(ind["E60"]),
+            "hi": [round(m + 2 * s) for m, s in band], "lo": [round(m - 2 * s) for m, s in band]}
+
+
 def session_state(now):
     wd, t = now.weekday(), now.time()
     if wd < 5 and dt.time(8, 45) <= t < dt.time(13, 45):
@@ -437,212 +453,6 @@ def session_state(now):
     if (wd < 5 and t >= dt.time(15, 0)) or (1 <= wd <= 5 and t < dt.time(5, 0)):
         return "夜盤交易中"
     return "休市"
-
-
-def money(v):
-    cls = "up" if v > 0 else "dn" if v < 0 else ""
-    return f'<span class="{cls}">{v:+,.0f}</span>'
-
-
-def esc(s):
-    return html.escape(str(s))
-
-
-def checks_html(chk):
-    def rows(items):
-        return "".join(f'<li class="{"ok" if c["ok"] else "no"}"><span class="mk">{"✓" if c["ok"] else "✗"}</span>'
-                       f'<span>{esc(c["name"])}</span><span class="dt">{esc(c["detail"])}</span></li>' for c in items)
-    out = []
-    for side in ("多", "空"):
-        c = chk[side]
-        groups = [g for g in ("突破", "拉回") if g in c]
-        all_ok = {g: all(x["ok"] for x in c["common"] + c[g]) for g in groups}
-        badge = "、".join(g for g in groups if all_ok[g])
-        head = f'<span class="pill {"go" if badge else ""}">{esc(badge + "條件全到") if badge else "未成立"}</span>'
-        body = f'<ul class="ck">{rows(c["common"])}</ul>'
-        for g in groups:
-            title = f"{g}進場" if len(groups) > 1 else "進場條件"
-            body += f'<p class="gt">{title}</p><ul class="ck">{rows(c[g])}</ul>'
-        st = c["stop"]
-        body += f'<p class="note">若現在進場，停損約 {st["stop"]:,.0f}（{abs(st["raw"]):,.0f} 點前的端點，最多 1–1.5 ATR）</p>'
-        out.append(f'<details class="side"{" open" if badge else ""}><summary>做{side} {head}</summary>{body}</details>')
-    return "".join(out)
-
-
-def strat_card(name, sub, s, prev_gen_txt=""):
-    pos, sig = s["pos"], s["sig"]
-    bar_txt = (f"最後一根 60 分K：{s['bar'][5:]} 起{'，形成中（' + s['bar_end'] + ' 收）' if s['forming'] else '，已收完'}")
-    if pos:
-        st_cls = "long" if pos["side"] == "多" else "short"
-        status = f'<span class="state {st_cls}">持{pos["side"]}單</span>'
-        p = pos
-        be_txt = "已保本" if p["be"] else f"收盤到 {p['be_at']:,} 就把停損移到進場價（保本）"
-        pend = f'<p class="alert">⚠ {esc(p["pending_exit"])}{"（以現價計，收K時再確認）" if s["forming"] else ""}</p>' if p.get("pending_exit") else ""
-        body = f"""{pend}<div class="kv">
-<div><span>進場</span><b>{p['entry']:,}</b><em>{p['entry_t'][5:]}・{esc(p['kind'])}</em></div>
-<div><span>目前停損</span><b>{p['stop']:,}</b><em>距現價 {p['to_stop']:,} 點</em></div>
-<div><span>未實現</span><b>{money(p['pts'])} 點</b><em>{money(p['twd'])} 元（1 口微台）</em></div>
-<div><span>初始停損</span><b>{p['stop0']:,}</b><em>風險 {p['R']:,} 點</em></div>
-</div><p class="note">{esc(be_txt)}。{esc(p['trail_note'])}。</p>"""
-    else:
-        status = '<span class="state flat">空手</span>'
-        body = ""
-    if sig:
-        when = "下一根 60 分K 開盤進場"
-        tag = "形成中：若以現價收K" if s["forming"] else f"訊號 {sig['at']} 成立" + (f"（網頁晚了 {fmt_lag(sig['lag'])}才更新到）" if sig["lag"] > 10 else "")
-        body = (f'<p class="alert sig">● {tag}，做{sig["side"]}（{esc(sig["kind"])}）→ {when}，'
-                f'參考價 {sig["entry"]:,}、停損 {sig["stop"]:,}（{sig["R"]:,} 點）</p>') + body
-    if s.get("events"):
-        prev = f"上次更新（{esc(prev_gen_txt)}）之後" if prev_gen_txt else "上次更新之後"
-        body = f'<p class="alert">{prev}：<br>' + "<br>".join(esc(e) for e in s["events"]) + "</p>" + body
-    lv = s["levels"]
-    lv_txt = f"EMA20 {lv['E20']:,}・EMA60 {lv['E60']:,}・布林 {lv['BBL']:,}–{lv['BBU']:,}・ATR {lv['ATR']:,}"
-    chk_title = "進場條件（看最後一根 K" + ("，以現價計）" if s["forming"] else "）")
-    if pos:
-        chk = f'<details><summary class="sub">進場條件明細（持倉中，不會再開新倉）</summary>{checks_html(s["checks"])}</details>'
-    else:
-        chk = f'<h3>{chk_title}</h3>{checks_html(s["checks"])}'
-    return f"""<section class="card">
-<div class="ch"><div><h2>{esc(name)}</h2><p class="sub">{esc(sub)}</p></div>{status}</div>
-<p class="sub">{esc(bar_txt)}</p>
-{body}
-<p class="lv">{esc(lv_txt)}</p>
-{chk}
-</section>"""
-
-
-def record_html(title, r):
-    def table(rows):
-        if not rows:
-            return '<p class="note">還沒有交易。</p>'
-        head = "".join(f"<th>{h}</th>" for h in ("進場", "方向", "進場價", "出場", "出場價", "R", "元"))
-        body = "".join(
-            "<tr>" + "".join(f"<td>{c}</td>" for c in (
-                esc(x["entry_t"][5:]), f'{x["side"]}・{esc(x["kind"])}', f'{x["entry"]:,}',
-                "持倉中" if x["open"] else esc(x["exit_t"][5:]), "" if x["open"] else f'{x["exit"]:,}',
-                f'{x["r"]:+.2f}', money(x["twd"]))) + "</tr>" for x in reversed(rows))
-        return f'<div class="scroll"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
-    fs, bs = r["fsum"], r["bsum"]
-    return f"""<section class="card"><h2>{esc(title)}</h2>
-<p class="sub">前測（{FORWARD_START:%Y/%m/%d} 起）已出場 {fs['n']} 筆、賺 {fs['win']} 筆、合計 {fs['R']:+.1f}R、{money(fs['twd'])} 元（含未實現）</p>
-{table(r['forward'])}
-<p class="sub">前測開始前（台指期累積資料回測）：{bs['n']} 筆 {bs['R']:+.1f}R、{money(bs['twd'])} 元・<a href="trades.html">完整歷史成交紀錄 →</a></p>
-</section>"""
-
-
-def render(d, now):
-    sess = session_state(now)
-    live = d["live"]
-    src = "・".join(f"{k} {v['last_minute'][5:]}" for k, v in live.items() if "last_minute" in v) or "沒有即時資料"
-    errs = "".join(f'<p class="alert">⚠ {esc(k)}：{esc(v["error"])}</p>' for k, v in live.items() if "error" in v)
-    gap = (f'<p class="alert">⚠ 資料缺口：{esc("、".join(d["gap"]))} 開始的盤沒有資料（期交所即時資料沒抓到、每日檔案還沒出，或那天是假日）。'
-           f'指標與訊號可能不準，等下一次補抓。</p>' if d.get("gap") else "")
-    dst = us_dst(now)
-    night_win = "21:00–23:00" if dst else "22:00–00:00"
-    return f"""<!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="refresh" content="1800">
-<meta name="tm-page" content="live"><meta name="tm-generated" content="{d['generated']}">
-<title>台指策略即時訊號</title>
-<style>
-:root {{ --bg:#f6f7f9; --panel:#fff; --fg:#1b1f24; --muted:#5d6673; --line:#dfe3e8; --up:#c2412d; --dn:#2f7d5b;
-  --accent:#2f5fd0; --warn:#a86500; --warnbg:#fff4e0; --sigbg:#e8efff;
-  --font:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif; }}
-@media (prefers-color-scheme: dark) {{ :root {{ --bg:#14171b; --panel:#1c2026; --fg:#e8ebef; --muted:#9aa3ae; --line:#2c323a;
-  --up:#ef7a63; --dn:#5cc296; --accent:#7ea2ff; --warn:#f0b35a; --warnbg:#3a2c14; --sigbg:#1e2a48; color-scheme:dark; }} }}
-* {{ box-sizing:border-box; }}
-body {{ margin:0; background:var(--bg); color:var(--fg); font-family:var(--font); font-size:15px; line-height:1.5; }}
-main {{ max-width:1180px; margin:0 auto; padding:16px; }}
-.cols {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,500px),1fr)); gap:0 12px; align-items:start; }}
-h1 {{ font-size:20px; margin:0; }} h2 {{ font-size:17px; margin:0; }} h3 {{ font-size:13px; color:var(--muted); font-weight:500; margin:14px 0 4px; }}
-.sub, .note, .asof {{ color:var(--muted); font-size:12.5px; margin:4px 0; }}
-.top {{ display:flex; justify-content:space-between; align-items:flex-end; gap:8px; flex-wrap:wrap; }}
-.price {{ font-size:28px; font-variant-numeric:tabular-nums; margin:0; }}
-.card {{ background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; margin-top:12px; }}
-.ch {{ display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }}
-.state {{ font-weight:600; padding:4px 10px; border-radius:999px; white-space:nowrap; font-size:14px; border:1px solid var(--line); }}
-.state.long {{ color:#fff; background:var(--up); border-color:var(--up); }}
-.state.short {{ color:#fff; background:var(--dn); border-color:var(--dn); }}
-.state.flat {{ color:var(--muted); }}
-.kv {{ display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:10px 0 4px; }}
-.kv div {{ border:1px solid var(--line); border-radius:8px; padding:8px; }}
-.kv > div > span {{ display:block; font-size:12px; color:var(--muted); }}
-.kv b {{ display:block; font-size:19px; font-weight:600; font-variant-numeric:tabular-nums; }}
-.kv em {{ display:block; font-style:normal; font-size:12px; color:var(--muted); }}
-.alert {{ background:var(--warnbg); color:var(--warn); border-radius:8px; padding:8px 10px; margin:8px 0; font-size:14px; }}
-.alert.sig {{ background:var(--sigbg); color:var(--accent); font-weight:600; }}
-.lv {{ font-size:12.5px; color:var(--muted); border-top:1px dashed var(--line); padding-top:8px; margin:10px 0 0; font-variant-numeric:tabular-nums; }}
-details.side {{ border:1px solid var(--line); border-radius:8px; margin:6px 0; padding:0 10px; }}
-details.side summary {{ padding:8px 0; cursor:pointer; font-weight:600; }}
-.pill {{ font-size:12px; font-weight:500; color:var(--muted); border:1px solid var(--line); border-radius:999px; padding:1px 8px; margin-left:6px; }}
-.pill.go {{ color:#fff; background:var(--accent); border-color:var(--accent); }}
-.gt {{ font-size:12.5px; color:var(--muted); margin:8px 0 2px; }}
-ul.ck {{ list-style:none; padding:0; margin:0 0 6px; }}
-ul.ck li {{ display:grid; grid-template-columns:20px 1fr auto; gap:6px; padding:3px 0; font-size:14px; }}
-ul.ck li.ok .mk {{ color:var(--accent); font-weight:700; }} ul.ck li.no {{ color:var(--muted); }}
-.dt {{ font-size:12px; color:var(--muted); text-align:right; font-variant-numeric:tabular-nums; }}
-.scroll {{ overflow-x:auto; margin-top:8px; }}
-table {{ border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; font-size:13px; }}
-th, td {{ padding:5px 6px; text-align:right; border-bottom:1px solid var(--line); white-space:nowrap; }}
-th {{ color:var(--muted); font-weight:500; }} th:nth-child(-n+2), td:nth-child(-n+2) {{ text-align:left; }}
-.up {{ color:var(--up); }} .dn {{ color:var(--dn); }}
-a {{ color:var(--accent); }}
-footer {{ margin:20px 0 40px; }}
-</style></head><body><main>
-<div class="top"><div><h1>台指策略即時訊號</h1>
-<p class="asof" id="hdr-asof">{esc(sess)}・網頁產生於台北 {esc(d['generated'])}（<span id="age">—</span>）</p></div>
-<div style="text-align:right"><p class="price" id="price">{d['last_price']:,.0f}</p><p class="asof" id="price-src">台指期近月（日盤＋夜盤）・資料到 {esc(src)}</p></div></div>
-<p class="sub"><a href="options.html">週選即時訊號（訊號出現時買哪一檔、怎麼分批停利）→</a>・<a href="orb.html">開盤區間突破（日盤當沖）→</a></p>
-<p class="alert" id="stale" hidden></p>
-{gap}{errs}
-<div class="cols">
-<div id="v3card">{strat_card("v3・60 分K（限時段）", f"60 分K 收完才看訊號；日盤 08:45–11:45、夜盤 {night_win} 開始的 K 才開新倉", d["v3"], d["prev_generated"][5:])}</div>
-<div id="v3allcard">{strat_card("v3・60 分K（不限時段）", "同樣的 v3 規則，但日盤、夜盤任何時間收完的 60 分K 都能開新倉", d["v3all"], d["prev_generated"][5:])}</div>
-</div>
-<div class="cols">
-<div id="v3rec">{record_html("v3（限時段）模擬交易紀錄", d["v3"]["record"])}</div>
-<div id="v3allrec">{record_html("v3（不限時段）模擬交易紀錄", d["v3all"]["record"])}</div>
-</div>
-<div class="cols">
-<div id="brk30card"></div>
-<div id="brk30rec"></div>
-</div>
-<footer>
-<p class="note">這頁打開時會去 Google 試算表抓最新結果（試算表的 Apps Script 定時自己跟期交所抓 1 分K、算 v3），網頁開著每 5 分鐘再抓一次，
-資料只看 Google 試算表；上方會標明試算表計算時間。請看「資料到」時間，不要拿這頁當下單依據。
-每次計算都從頭重算 K 棒、部位與停損，所以中間漏跑幾次不會漏掉 K 棒，也不會漏掉停損。</p>
-<p class="note">「形成中」表示那根 K 還沒收完，條件是用現價先算，收K前都可能變。訊號要等那根 K（v3 是 60 分K，突破版是 30 分K）收完、下一根開盤才進場。
-試算：本金 20 萬、1 口微台（每點 10 元）、每次下單 25 元；R 是以初始停損點數為 1 的倍數。</p>
-<p class="note"><b>資料：訊號、部位、停損都只用台指期近月（TX）日盤＋夜盤</b>：期交所每筆成交轉 1 分K（history 到 {esc(d['history_last'])}）＋期交所即時 1 分K。
-規則：<code>strategy/v3.py</code> 的 V3，限時段版開倉時段用 <code>backtest.tx_revised</code>，不限時段版任何時間都可開倉（其他規則相同）。
-週選即時訊號頁仍跟著限時段版。30 分K 突破的規則在 <code>strategy/brk30.py</code>，跟 v3 互不影響。
-<a href="trades.html">歷史成交紀錄</a>・<a href="options.html">週選即時訊號</a>・<a href="orb.html">開盤區間突破</a>・<a href="strategy.html">v3 前測（每日）</a></p>
-</footer>
-</main>
-<script>
-(function () {{
-  // 網路版（GitHub Pages）資料只看 Google 試算表，過時提醒由 sheet.js 依試算表時間判斷；
-  // 這段只給本機版（localhost）用：交易時段本機超過 45 分鐘沒重算就提醒
-  var gen = new Date("{d['generated'].replace(' ', 'T')}:00+08:00"), now = new Date();
-  var m = Math.round((now - gen) / 60000);
-  var age = document.getElementById("age");
-  if (age) age.textContent = m < 1 ? "剛剛" : m < 120 ? m + " 分鐘前" : Math.round(m / 60) + " 小時前";
-  if (!/^(localhost|127\\.0\\.0\\.1)$/.test(location.hostname)) return;
-  var tp = new Date(now.getTime() + (now.getTimezoneOffset() + 480) * 60000);
-  var wd = tp.getDay(), mins = tp.getHours() * 60 + tp.getMinutes();
-  var open = (wd >= 1 && wd <= 5 && mins >= 525 && mins <= 830) || (wd >= 1 && wd <= 5 && mins >= 900) || (wd >= 2 && wd <= 6 && mins <= 300);
-  if (open && m > 45) {{
-    var el = document.getElementById("stale");
-    el.hidden = false;
-    el.textContent = "⚠ 交易時段中，這頁已經 " + (m < 120 ? m + " 分鐘" : Math.round(m / 60) + " 小時") + "沒有更新（本機程式沒在跑或更新失敗），價格、停損與訊號可能過時。";
-  }}
-}})();
-</script>
-<script type="application/json" id="brk30-data">{trades_page.json_tag(d["brk30"])}</script>
-<script src="brk30.js"></script>
-<script src="sheet.js"></script>
-</body></html>
-"""
 
 
 if __name__ == "__main__":
