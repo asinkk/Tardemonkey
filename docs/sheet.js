@@ -1,5 +1,6 @@
 // 網頁打開時去 Google 試算表抓最新資料（試算表的 Apps Script 每 15 分鐘自己跟期交所算 v3）。
 // 這樣 GitHub 不用每半小時 commit：網頁本身只有改版面時才推，資料都從試算表來。
+// 本機版（local/server.py）不讀試算表，會把這支換成空的。
 // 資料只看 Google 試算表（GitHub 上的資料已不再更新）。抓不到時標示「試算表暫時抓不到」，
 // 過時提醒也只依試算表自己的計算時間判斷。
 (function () {
@@ -51,98 +52,23 @@
       if (at && at.parentNode) at.parentNode.insertBefore(el, at.nextSibling); else document.body.appendChild(el);
     }
     el.textContent = text;
+    if (page === 'live') { el.hidden = !text; return; }   // 儀表板只在讀取中或抓不到時才顯示
     el.style.color = warn ? 'var(--warn, #a86500)' : '';
   }
 
-  // ---------- 即時訊號頁：把試算表「即時訊號」分頁的 v3 區塊排成網頁 ----------
+  // ---------- 即時訊號頁（儀表板）：試算表 dash.gs 算好的 JSON 轉成 live.json 的格式，交給 dash.js 畫 ----------
   function findRow(rows, re, from) {
     for (var i = from || 0; i < rows.length; i++) if (re.test(cell(rows[i], 0))) return i;
     return -1;
   }
-  // 限時段：/^v3・60 分K$/；不限時段（2026-12-11 加）：/^v3・60 分K（不限時段）$/。區塊到下一個策略卡或交易紀錄為止
-  var BLOCK_END = /^(D2・|v3・|v3.*模擬交易紀錄)/;
-  function v3Card(rows, re) {
-    var a = findRow(rows, re || /^v3・60 分K$/), b = a < 0 ? -1 : findRow(rows, BLOCK_END, a + 1);
-    if (a < 0) return null;
-    var head = rows[a], st = cell(head, 5) || cell(head, 1), sec = rows.slice(a + 1, b < 0 ? rows.length : b);
-    var cls = /多/.test(st) && !/空手/.test(st) ? 'long' : /空/.test(st) && !/空手/.test(st) ? 'short' : 'flat';
-    var out = [], open = false, list = false;
-    var closeList = function () { if (list) { out.push('</ul>'); list = false; } };
-    var closeSide = function () { closeList(); if (open) { out.push('</details>'); open = false; } };
-    var sub = 0;
-    sec.forEach(function (r) {
-      if (blank(r)) { closeSide(); return; }
-      var c0 = cell(r, 0), c1 = cell(r, 1), rest = r.slice(1).map(String).map(function (s) { return s.trim(); }).filter(Boolean);
-      if (/^[✓✗]$/.test(c0)) {
-        if (!list) { out.push('<ul class="ck">'); list = true; }
-        out.push('<li class="' + (c0 === '✓' ? 'ok' : 'no') + '"><span class="mk">' + c0 + '</span><span>' + esc(c1) + '</span><span class="dt">' + esc(r.slice(2).map(String).filter(function (s) { return s.trim(); }).join(' ')) + '</span></li>');
-        return;
-      }
-      if (/^做[多空]$/.test(c0)) {
-        closeSide();
-        out.push('<details class="side"><summary>' + esc(c0) + ' <span class="pill' + (/成立/.test(c1) && !/未/.test(c1) ? ' go' : '') + '">' + esc(c1) + '</span></summary>');
-        open = true;
-        return;
-      }
-      closeList();
-      if (/^(突破|拉回)進場$/.test(c0) || /^進場條件$/.test(c0)) { out.push('<p class="gt">' + esc(c0) + '</p>'); return; }
-      if (/^進場條件/.test(c0)) { closeSide(); out.push('<h3>' + esc(c0) + '</h3>'); return; }
-      if (/^EMA20/.test(c0)) { out.push('<p class="lv">' + esc(c0) + '</p>'); return; }
-      if (/^[●⚠]/.test(c0)) { out.push('<p class="alert' + (/^●/.test(c0) ? ' sig' : '') + '">' + esc([c0].concat(rest).join('・')) + '</p>'); return; }
-      if (open) { out.push('<p class="note">' + esc([c0].concat(rest).join('・')) + '</p>'); return; }
-      if (rest.length && c0.length <= 8) {   // 持倉時的「進場／目前停損／未實現」之類：標題＋數值
-        out.push('<p class="sub"><b style="color:var(--fg)">' + esc(c0) + '</b>　' + signed(rest.join('・')) + '</p>');
-        return;
-      }
-      sub++;
-      out.push('<p class="sub">' + esc([c0].concat(rest).join('・')) + '</p>');
-    });
-    closeSide();
-    var sub0 = out.length && /^<p class="sub">/.test(out[0]) ? out.shift() : '';
-    return '<section class="card"><div class="ch"><div><h2>' + esc(cell(head, 0).replace(/^v3・60 分K$/, 'v3・60 分K（限時段）')) + '</h2>' + sub0 +
-      '</div><span class="state ' + cls + '">' + esc(st) + '</span></div>' + out.join('') + '</section>';
-  }
-  function v3Record(rows, re, title) {
-    var a = findRow(rows, re || /^v3 模擬交易紀錄/);
-    if (a < 0) return null;
-    var out = [], tb = [], th = null;
-    for (var i = a + 1; i < rows.length; i++) {
-      var r = rows[i];
-      if (blank(r)) break;
-      if (cell(r, 0) === '進場' && cell(r, 1) === '方向') { th = r; continue; }
-      if (th && r.length >= 4) {
-        var rm = cell(r, 5).split('・');
-        tb.push('<tr><td>' + esc(cell(r, 0)) + '</td><td>' + esc(cell(r, 1)) + '</td><td>' + esc(cell(r, 2)) + '</td><td>' + esc(cell(r, 3)) +
-          '</td><td>' + esc(cell(r, 4)) + '</td><td>' + esc((rm[0] || '').replace(/R$/, '')) + '</td><td>' + signed((rm[1] || '').replace(/ ?元$/, '')) + '</td></tr>');
-        continue;
-      }
-      if (tb.length) { out.push('§TABLE§'); th = null; }
-      out.push('<p class="sub">' + signed(cell(r, 0)).replace(/每筆明細在「成交紀錄」分頁/, '<a href="trades.html">完整歷史成交紀錄 →</a>') + '</p>');
-    }
-    var table = tb.length ? '<div class="scroll"><table><thead><tr><th>進場</th><th>方向</th><th>進場價</th><th>出場</th><th>出場價</th><th>R</th><th>元</th></tr></thead><tbody>' + tb.join('') + '</tbody></table></div>'
-      : '<p class="note">還沒有交易。</p>';
-    var html = out.join('');
-    html = html.indexOf('§TABLE§') >= 0 ? html.replace('§TABLE§', table) : html.replace(/(<\/p>)/, '$1' + table);
-    return '<section class="card"><h2>' + esc(title || 'v3（限時段）模擬交易紀錄') + '</h2>' + html + '</section>';
-  }
   function renderLive(d) {
-    var rows = d.live || [], card = v3Card(rows), rec = v3Record(rows);
-    if (!card) throw new Error('即時訊號分頁找不到 v3 區塊');
-    var price = cell(rows[0], 5);
-    if (price && $('#price')) $('#price').textContent = price;
-    if ($('#price-src') && cell(rows[2], 0)) $('#price-src').textContent = cell(rows[2], 0);
-    if ($('#hdr-asof')) $('#hdr-asof').innerHTML = esc(cell(rows[1], 0).split('・')[0]) + '・Google 試算表算於台北 ' + esc(d.updated) + '（' + ageText(d.updated) + '）';
-    $('#v3card').innerHTML = card;
-    if (rec) $('#v3rec').innerHTML = rec;
-    // 不限時段版：試算表的 Apps Script 還沒更新（沒有這個區塊）時，標示出來，不要留著網頁裡的舊資料
-    var missing = '<section class="card"><h2>%s</h2><p class="note">Google 試算表還沒有不限時段版的資料（試算表的 Apps Script 還沒換成新版），下面暫時看不到。</p></section>';
-    var cardAll = v3Card(rows, /^v3・60 分K（不限時段）$/), recAll = v3Record(rows, /^v3（不限時段）模擬交易紀錄/, 'v3（不限時段）模擬交易紀錄');
-    if ($('#v3allcard')) $('#v3allcard').innerHTML = cardAll || missing.replace('%s', 'v3・60 分K（不限時段）');
-    if ($('#v3allrec')) $('#v3allrec').innerHTML = recAll || (cardAll ? '' : missing.replace('%s', 'v3（不限時段）模擬交易紀錄'));
-    draw30(d);
+    if (typeof dashDraw !== 'function') throw new Error('儀表板程式沒載入');
+    if (!d.dash) throw new Error('試算表的程式還沒換成新版');
+    dashDraw({generated: d.updated, last_price: d.dash.last_price, session: cell((d.live || [])[1], 0).split('・')[0],
+      v3: d.dash.v3, v3all: d.dash.v3all, brk30: d.brk30, orb: d.orb, options: d.options, charts: d.dash.charts});
     staleCheck(d.updated, '試算表');
   }
-  // 30 分K 突破（2026-12-24 加）：試算表 brk30.gs 算好的 JSON，交給 brk30.js 畫
+  // 30 分K 突破（成交紀錄頁）：試算表 brk30.gs 算好的 JSON，交給 brk30.js 畫
   function draw30(d) {
     if (typeof brk30Draw === 'function') brk30Draw(d.brk30, 'Google 試算表還沒有 30 分K 突破的資料（Apps Script 還沒加 brk30.gs），下面暫時看不到。');
   }
@@ -222,13 +148,21 @@
       if (!d.updated) throw new Error('試算表沒有計算時間');
       RENDER[page](d);
       lastUpdated = d.updated;
+      if (page === 'live') { badge(''); remember(d); return; }
       badge('資料來源：Google 試算表（試算表自己定時跟期交所抓資料計算，這頁每 ' + REFRESH_MIN + ' 分鐘重抓一次）');
     }).catch(function (e) {
+      if (page === 'live' && typeof dashFallback === 'function') dashFallback();   // 還沒畫過東西時，先用 repo 裡的舊資料
       badge('⚠ Google 試算表暫時抓不到（' + e.message + '），' + (lastUpdated ? '顯示的是台北 ' + lastUpdated + ' 的試算表資料' : '下面還不是最新資料') + '，' + REFRESH_MIN + ' 分鐘後自動再試', true);
       if ((page === 'live' || page === 'orb') && lastUpdated) staleCheck(lastUpdated, '試算表');
     });
   }
-  if (RENDER[page]) badge('正在讀取 Google 試算表的最新資料…');
+  // 儀表板：試算表要幾秒才回來，先畫這台裝置上次看到的內容（上方會標更新時間）
+  function remember(d) {
+    try { localStorage.setItem('tm-live', JSON.stringify({updated: d.updated, live: (d.live || []).slice(0, 2), dash: d.dash, brk30: d.brk30, orb: d.orb, options: d.options})); } catch (e) { }
+  }
+  var shown = '';
+  if (page === 'live') try { var old = JSON.parse(localStorage.getItem('tm-live') || 'null'); if (old && old.dash) { renderLive(old); shown = old.updated; } } catch (e) { }
+  if (RENDER[page]) badge('正在讀取 Google 試算表的最新資料…' + (shown ? '（下面先顯示 ' + shown.slice(5) + ' 的內容）' : ''));
   run();
   setInterval(run, REFRESH_MIN * 6e4);
 })();

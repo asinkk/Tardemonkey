@@ -313,6 +313,23 @@ def refresh(rec, ticks, mis, now):
     return rec
 
 
+def chart(recs, ticks, target=TARGET):
+    """最近一筆（權利金約 target 點）進場後的權利金走勢，每 10 分鐘一點（那 10 分鐘的最後成交），給儀表板畫圖。格式同 gsheet/dash.gs。"""
+    recs = [r for r in recs if r["target"] == target]
+    if not recs:
+        return None
+    r = recs[-1]
+    after, until = (dt.datetime.strptime(r[k], F) for k in ("entry_at", "exp_t"))
+    slot = lambda t: f"{t.replace(minute=t.minute // 10 * 10):%Y-%m-%d %H:%M}"
+    out = {slot(after): r["entry"]}
+    for t, p in ticks.path((r["code"], r["strike"], r["cp"]), after, until):
+        out[slot(t)] = p
+    for b in r.get("bars", []):                    # 逐筆還沒涵蓋到的部分：即時 1 分K（時間是那一分鐘的結束）
+        out[slot(dt.datetime.strptime(b[0], F) - dt.timedelta(minutes=1))] = b[4]
+    ks = sorted(out)
+    return {"id": r["id"], "k": f"{r['strike']}{r['cp']}", "t": ks, "c": [out[k] for k in ks]}
+
+
 def update(signals, now, root, post=None):
     """signals：v3 的每筆進場 [{'entry_t': datetime, 'side': ±1, 'kind': str}]（含剛成立、下一根 K 才進場的訊號）。
     post：呼叫期交所 MIS 的函式（None 表示離線，只用逐筆）。回傳給網頁用的 dict，並把狀態存回 history/option_trades.json。"""
@@ -379,4 +396,5 @@ def update(signals, now, root, post=None):
     return {"generated": f"{now:%Y-%m-%d %H:%M}", "ticks_to": f"{cover:%Y-%m-%d %H:%M}" if cover else "", "notes": notes,
             "rules": {"target": TARGET, "mults": MULTS, "arm": TRAIL_ARM, "back": TRAIL_BACK, "cost": COST, "point": POINT,
                       "env_from": ENV_FROM, "targets": TARGETS},
+            "chart": chart(state["trades"], ticks),
             "trades": [{k: v for k, v in r.items() if k != "bars"} for r in state["trades"]]}
