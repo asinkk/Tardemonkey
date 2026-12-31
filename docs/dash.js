@@ -84,8 +84,8 @@ function list(l){return'<ul>'+l.map(function(i){return'<li class="'+(i.ok?'':'no
 function nearest(ch){var o=null;['多','空'].forEach(function(s){if(!ch[s])return;var x=near(ch[s]),q=x.list.filter(function(i){return!i.ok});if(!o||q.length<o.miss.length)o={side:s,miss:q,name:x.name}});return o}
 function wait(ch){var b=nearest(ch);return!b?'':b.miss.length?'離做'+b.side+'最近，還差 '+b.miss.length+' 個條件'+(b.miss.length===1?'：'+esc(b.miss[0].name):''):'做'+b.side+'條件全到'}
 function nums(a){return'<div class="nums">'+a.map(function(r){return'<div><span>'+r[0]+'</span><b>'+r[1]+'</b></div>'}).join('')+'</div>'}
-function sum(k,all){var c=0,pk=0,dd=0,w=0,n=0,l=M.tr.filter(function(t){return t.k===k&&(all||t.fw)}).sort(function(a,b){return(a.t1||'9')<(b.t1||'9')?-1:1});
-  var P=l.map(function(t){c+=t.twd;pk=Math.max(pk,c);dd=Math.min(dd,c-pk);if(!t.open){n++;if(k==='orb'?t.twd>0:t.R>.1)w++}return[new Date((t.t1||M.updated).replace(' ','T')+':00+08:00').getTime(),c]});return{c:c,dd:dd,w:w,n:n,P:P,l:l}}
+function sum(k,r){var c=0,pk=0,dd=0,w=0,n=0,l=M.tr.filter(function(t){var e=(t.t1||M.updated).slice(0,10);return t.k===k&&(r?e>=r[0]&&e<=r[1]:t.fw)}).sort(function(a,b){return(a.t1||'9')<(b.t1||'9')?-1:1});
+  var P=l.map(function(t){c+=t.twd;pk=Math.max(pk,c);dd=Math.min(dd,c-pk);if(!t.open){n++;if(k==='orb'?t.twd>0:t.R>.1)w++}return[new Date((t.t1||M.updated).replace(' ','T')+':00+08:00').getTime(),c,t.fw]});return{c:c,dd:dd,w:w,n:n,P:P,l:l}}
 var ORBS={range:'畫區間中',wait:'等突破',none:'沒進場',closed:'已出場'};
 function src(k){return k==='brk'?M.brk:M[k]}
 // 訊號、待出場、上次更新後的進出場：放在最上面
@@ -110,7 +110,12 @@ function info(k){
   var z=src(k),g=z&&z.sig,c=z&&z.checks;if(g){o.side=z.forming?'':g.side;o.pill=z.forming?'訊號形成中':'有訊號';o.h='做'+g.side+(z.forming?'訊號形成中':'訊號成立');o.s='參考價 '+num(g.entry)+'，停損 '+num(g.stop)+(g.target?'，停利 '+num(g.target):'');return o}
   o.h='空手';o.s=c?wait(c):'沒有資料';return o}
 // ---- 分頁 ----
-var TABS=[['all','總覽'],['v3','v3'],['brk','30 分K'],['orb','當沖'],['opt','週選']],tab='all',vk='v3',fw=true;
+var TABS=[['all','總覽'],['v3','v3'],['brk','30 分K'],['orb','當沖'],['opt','週選']],tab='all',vk='v3';
+// 累計損益的期間：當月，或自己選的起訖（訖日空白＝到今天）。選過的存在這台裝置
+var rg={on:false,a:'',b:''};try{var r0=JSON.parse(localStorage.getItem('tm-range')||'null');if(r0)rg=r0}catch(e){}
+function first(){return M.tr.reduce(function(a,t){var d=(t.t1||M.updated).slice(0,10);return d<a?d:a},M.updated.slice(0,10))}
+function range(){var z=M.updated.slice(0,10),f=first();if(!rg.on)return[z.slice(0,8)+'01',z];
+  var a=rg.a||'2026-11-09',b=rg.b||z,t;if(a>b){t=a;a=b;b=t}a=a<f?f:a>z?z:a;b=b>z?z:b<a?a:b;return[a,b]}
 function tabs(){$('tabs').innerHTML=TABS.map(function(t){var s=t[0]==='all'?'':info(t[0]).side||(t[0]==='v3'?info('v3all').side:'');return'<button role="tab" data-t="'+t[0]+'" aria-selected="'+(tab===t[0])+'">'+t[1]+(s?'<i style="background:var(--'+(s==='多'?'up':'dn')+')" title="持倉中"></i>':'')+'</button>'}).join('')}
 function head(){
   $('px').textContent=num(M.price);$('asof').textContent=M.session+'・更新於 '+md(M.updated);
@@ -123,19 +128,27 @@ function overview(){
   var card=function(k,t,i,s){return'<button class="card" data-t="'+k+'"><div class="hd"><h2>'+t+'</h2><span class="pill '+(i.side==='多'?'long':i.side==='空'?'short':'')+'">'+i.pill+'</span></div><p class="m">'+s+'</p><div class="plot" id="m-'+k+'"></div></button>'};
   var v=a.side||!b.side?a:b;
   $('main').innerHTML=M.note.map(function(x){return'<p class="al">'+esc(x)+'</p>'}).join('')+alerts(['v3','v3all','brk'])+'<div>'+h+'</div><div class="grid">'+card('v3','v3・60 分K',v,(a.side||b.side)&&a.side!==b.side?'限時段'+a.pill+'、不限時段'+b.pill:v.s)+card('brk','30 分K 突破',info('brk'),info('brk').s)+card('orb','當沖・'+M.day,info('orb'),info('orb').s)+card('opt','週選・權利金',info('opt'),info('opt').s)+'</div>'+
-   '<section><div class="hd"><h2>累計損益</h2><div class="btns" id="span"><button data-v="1" aria-pressed="'+fw+'">前測</button><button data-v="" aria-pressed="'+!fw+'">含回測</button></div></div><div class="lg" id="lg"></div><div class="plot" id="eq"></div></section><p class="m">全部是模擬交易：1 口微台、每點 10 元。盤中約每 15 分鐘更新，不要拿這頁當下單依據。<br><a href="trades.html">成交紀錄</a>　<a href="options.html">週選試算</a>　<a href="orb.html">當沖紀錄</a>　<a href="strategy.html">v3 前測</a></p>';
+   '<section><div class="hd"><h2>累計損益</h2><div class="btns" id="span"><button data-v="" aria-pressed="'+!rg.on+'">當月</button><button data-v="1" aria-pressed="'+rg.on+'">指定區間</button></div></div>'+
+   (rg.on?'<div class="rg"><input type="date" id="ra" aria-label="起日" min="'+first()+'" max="'+M.updated.slice(0,10)+'" value="'+range()[0]+'"><span>到</span><input type="date" id="rb" aria-label="訖日" min="'+first()+'" max="'+M.updated.slice(0,10)+'" value="'+range()[1]+'"></div>':'')+'<p class="m" id="rn"></p><div class="lg" id="lg"></div><div class="plot" id="eq"></div></section><p class="m">全部是模擬交易：1 口微台、每點 10 元。盤中約每 15 分鐘更新，不要拿這頁當下單依據。<br><a href="trades.html">成交紀錄</a>　<a href="options.html">週選試算</a>　<a href="orb.html">當沖紀錄</a>　<a href="strategy.html">v3 前測</a></p>';
   ['v3','brk','orb','opt'].forEach(function(k){draw('m-'+k,k==='v3'?G.v3(v===b?'v3all':'v3'):G[k](),true)});equity()}
 function draw(id,g,mini){var e=$(id);if(!g){e.innerHTML='<p class="m">還沒有走勢資料</p>';return}chart(e,g,mini)}
 function equity(){
-  var el=$('eq'),Z=S.map(function(s){var z=sum(s[0],!fw);z.s=s;return z}),W=el.clientWidth,H=W<500?240:300,L=52,Rr=W-10,B=H-26,g='',t1=new Date(M.updated.replace(' ','T')+':00+08:00').getTime(),t0=Math.min.apply(0,Z.map(function(z){return z.P.length?z.P[0][0]:t1}))-864e5,all=[0];
-  $('lg').innerHTML=Z.map(function(z){return'<div><span class="m"><i class="sw" style="background:var('+z.s[2]+')"></i>'+z.s[1]+'</span><b>'+col(z.c)+' 元</b></div>'}).join('');
-  Z.forEach(function(z){z.P.forEach(function(p){all.push(p[1])})});var tk=axis(Math.min.apply(0,all),Math.max.apply(0,all),5),a=tk[0],b=tk[tk.length-1],x=function(t){return L+(Rr-L)*(t-t0)/(t1-t0)},y=function(v){return B-(B-10)*(v-a)/(b-a)};
-  tk.forEach(function(v){g+='<line x1="'+L+'" x2="'+Rr+'" y1="'+y(v)+'" y2="'+y(v)+'" style="stroke:var('+(v?'--line':'--mut')+')"/><text x="'+(L-8)+'" y="'+(y(v)+4)+'" text-anchor="end">'+(v?(v<0?'−':'')+Math.abs(v/1e4)+' 萬':'0')+'</text>'});
-  var sp=Math.max(7,Math.ceil((t1-t0)/864e5/(W<500?3:6)/7)*7)*864e5;for(var t=t1;t>t0+864e5*2;t-=sp){var d=new Date(t+288e5);g+='<text x="'+Math.min(x(t),Rr-14)+'" y="'+(H-6)+'" text-anchor="middle">'+(d.getUTCMonth()+1)+'/'+d.getUTCDate()+'</text>'}
-  Z.slice().reverse().forEach(function(z){if(!z.P.length)return;var p='M'+Math.max(L,x(z.P[0][0]-864e5)).toFixed(1)+','+y(0);z.P.forEach(function(q){p+='H'+x(q[0]).toFixed(1)+'V'+y(q[1]).toFixed(1)});g+='<path d="'+p+'H'+Rr+'" fill="none" style="stroke:var('+z.s[2]+')" stroke-width="2"/><circle cx="'+Rr+'" cy="'+y(z.c)+'" r="5" style="fill:var('+z.s[2]+');stroke:var(--panel)" stroke-width="2"/>'});
-  el.innerHTML='<svg height="'+H+'" role="img" aria-label="各策略累計損益">'+g+'<line class="cx" y1="8" y2="'+B+'" style="stroke:var(--mut)" visibility="hidden"/></svg><div class="tip" hidden></div>';
-  var ds=[];for(t=t0;t<t1;t+=864e5)ds.push(t);ds.push(t1);
-  hover(el,ds.length,function(i){return x(ds[i])},function(i){var d=new Date(ds[i]+288e5);return(d.getUTCMonth()+1)+'/'+d.getUTCDate()+Z.map(function(z){var v=null;z.P.forEach(function(q){if(q[0]<=ds[i])v=q[1]});return v==null?'':'<br><i class="sw" style="background:var('+z.s[2]+')"></i>'+z.s[1]+' <b>'+sg(v)+'</b>'}).join('')})}
+  var r=range(),ms=function(d,t){return new Date(d+'T'+t+'+08:00').getTime()},dl=function(t){var d=new Date(t+288e5);return(d.getUTCMonth()+1)+'/'+d.getUTCDate()},Z=S.map(function(s){var z=sum(s[0],r);z.s=s;z.bt=z.l.filter(function(t){return!t.fw}).length;return z}),any=Z.some(function(z){return z.P.length}),bt=Z.some(function(z){return z.bt});
+  $('rn').innerHTML=(rg.on?'':dl(ms(r[0],'12:00:00'))+'–'+dl(ms(r[1],'12:00:00'))+'，')+'依出場日計算'+(Z.some(function(z){return z.l.some(function(t){return t.open})})?'，還抱著的算到現在':'')+(bt?'，虛線是回測':'');
+  $('lg').innerHTML=Z.map(function(z){return'<div><span class="m"><i class="sw" style="background:var('+z.s[2]+')"></i>'+z.s[1]+'</span><b>'+(z.l.length?col(z.c):'0')+' 元</b><span class="m">'+(z.l.length?z.l.length+' 筆'+(z.bt===z.l.length?'，都是回測':z.bt?'，'+z.bt+' 筆回測':''):'沒有成交')+'</span></div>'}).join('');
+  var el=$('eq');if(!any){el.innerHTML='<p class="m">這段期間還沒有成交。</p>';return}
+  var W=el.clientWidth,H=W<500?240:300,L=52,Rr=W-10,B=H-26,g='',t0=ms(r[0],'00:00:00'),t1=ms(r[1],'23:59:00'),all=[0];
+  Z.forEach(function(z){z.P.forEach(function(p){all.push(p[1])})});var tk=axis(Math.min.apply(0,all),Math.max.apply(0,all),5),a=tk[0],b=tk[tk.length-1],big=Math.max(-a,b)>=1e4,x=function(t){return L+(Rr-L)*(t-t0)/(t1-t0)},y=function(v){return B-(B-10)*(v-a)/(b-a)};
+  tk.forEach(function(v){g+='<line x1="'+L+'" x2="'+Rr+'" y1="'+y(v)+'" y2="'+y(v)+'" style="stroke:var('+(v?'--line':'--mut')+')"/><text x="'+(L-8)+'" y="'+(y(v)+4)+'" text-anchor="end">'+(v?(v<0?'−':'')+(big?Math.abs(v/1e4)+' 萬':num(Math.abs(v))):'0')+'</text>'});
+  var n=Math.round((t1-t0)/864e5),sp=[1,2,3,7,14,21,28,56,91,182].filter(function(d){return n/d<=(W<500?4:8)})[0]||364,ds=[],i;
+  for(i=1;i<=n;i++)ds.push(t0+i*864e5-6e4);
+  for(i=n-1;i>=0;i-=sp)if(x(ds[i])>L+12||n===1)g+='<text x="'+Math.min(x(ds[i]),Rr-14)+'" y="'+(H-6)+'" text-anchor="middle">'+dl(ds[i])+'</text>';
+  Z.slice().reverse().forEach(function(z){if(!z.P.length)return;
+    var c='style="stroke:var('+z.s[2]+')" fill="none" stroke-width="2"',p='M'+L+','+y(0),X=L,Y=y(0);
+    z.P.forEach(function(q,k){if(q[2]&&k&&!z.P[k-1][2]){g+='<path d="'+p+'" '+c+' '+dash('4 3')+'/>';p='M'+X+','+Y}X=x(q[0]).toFixed(1);Y=y(q[1]).toFixed(1);p+='H'+X+'V'+Y});
+    g+='<path d="'+p+'H'+Rr+'" '+c+(z.bt===z.P.length?' '+dash('4 3'):'')+'/><circle cx="'+Rr+'" cy="'+y(z.c)+'" r="5" style="fill:var('+z.s[2]+');stroke:var(--panel)" stroke-width="2"/>'});
+  el.innerHTML='<svg height="'+H+'" role="img" aria-label="'+dl(t0)+' 到 '+dl(t1)+' 各策略累計損益">'+g+'<line class="cx" y1="8" y2="'+B+'" style="stroke:var(--mut)" visibility="hidden"/></svg><div class="tip" hidden></div>';
+  hover(el,n,function(i){return x(ds[i])},function(i){return dl(ds[i])+Z.map(function(z){var v=0;z.P.forEach(function(q){if(q[0]<=ds[i])v=q[1]});return z.P.length?'<br><i class="sw" style="background:var('+z.s[2]+')"></i>'+z.s[1]+' <b>'+(v?sg(v):0)+'</b>':''}).join('')})}
 function record(k){
   var z=sum(k),l=z.l.slice().sort(function(a,b){return a.t0<b.t0?1:-1}).slice(0,8),neg=Math.max.apply(0,[1].concat(l.map(function(t){return-t.twd}))),pos=Math.max.apply(0,[1].concat(l.map(function(t){return t.twd}))),m=neg/(neg+pos)*100,st={v3:'11/9',v3all:'11/9',brk:'12/24',orb:'12/15'}[k];
   return'<section><div class="hd"><h2>模擬成績（前測 '+st+' 起）</h2><a href="'+(k==='orb'?'orb':'trades')+'.html">全部紀錄</a></div><div class="stats"><div><span class="m">損益</span><b>'+col(z.c)+' 元</b></div><div><span class="m">賺的筆數</span><b>'+z.w+' / '+z.n+'</b></div><div><span class="m">最大回落</span><b>'+(z.dd?'−'+num(-z.dd):0)+' 元</b></div><div><span class="m">平均一筆</span><b>'+(z.l.length?col(z.c/z.l.length):0)+' 元</b></div></div>'+
@@ -154,12 +167,20 @@ function page(k){
   draw('big',g)}
 function show(){tabs();head();tab==='all'?overview():page(tab)}
 document.addEventListener('click',function(e){var b=e.target.closest('[data-t]'),v=e.target.closest('#vk button'),s=e.target.closest('#span button');
-  if(b){tab=b.dataset.t;history.replaceState(null,'','#'+tab);show();scrollTo(0,0)}else if(v){vk=v.dataset.v;show()}else if(s){fw=!!s.dataset.v;var y=scrollY;show();scrollTo(0,y)}});
+  if(b){tab=b.dataset.t;history.replaceState(null,'','#'+tab);show();scrollTo(0,0)}else if(v){vk=v.dataset.v;show()}else if(s){rg.on=!!s.dataset.v;keep();var y=scrollY;show();scrollTo(0,y)}});
+function keep(){try{localStorage.setItem('tm-range',JSON.stringify(rg))}catch(e){}}
+// 選日期：只重畫圖，不重建輸入框；正在選的時候來了新資料，等選完再換上
+var late=false,dating=function(){var e=document.activeElement;return e&&(e.id==='ra'||e.id==='rb')};
+document.addEventListener('change',function(e){if(e.target.id!=='ra'&&e.target.id!=='rb')return;var z=M.updated.slice(0,10),v=e.target.value;
+  if(e.target.id==='ra')rg.a=v;else rg.b=v>=z?'':v;keep();equity();if(matchMedia('(pointer:coarse)').matches)e.target.blur()});
+document.addEventListener('focusout',function(){setTimeout(function(){if(late&&!dating()){late=false;redraw()}},0)});
 var w=0;addEventListener('resize',function(){if(M&&innerWidth!==w){w=innerWidth;show()}});
 var h0=location.hash.slice(1);if(TABS.some(function(t){return t[0]===h0}))tab=h0;
 var drawn=false;
 window.dashDraw=function(d){
-  M=model(d);var y=scrollY,o=[].map.call(document.querySelectorAll('details'),function(e){return e.open});drawn=true;show();
+  M=model(d);drawn=true;if(dating()){late=true;head();return}redraw()};
+function redraw(){
+  var y=scrollY,o=[].map.call(document.querySelectorAll('details'),function(e){return e.open});show();
   [].forEach.call(document.querySelectorAll('details'),function(e,i){e.open=!!o[i]});scrollTo(0,y)};
 // 本機版（localhost）讀自己算的 live.json；網路版等 sheet.js 抓試算表，抓不到才用 repo 裡的舊資料
 window.dashFallback=function(){return drawn?Promise.resolve():fetch('live.json?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
