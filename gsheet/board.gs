@@ -404,9 +404,10 @@ function bdOptions(x, g) {
 }
 // 走勢圖的日期標在圖下面那一列（圖自己的標籤會變成直的）：算出那一天在圖上的位置，用空白對齊
 function bdDays(M, X, r, src) {
-  var g = M.g[src], len = g.ax ? String(g.ax[1]).length : g.len, left = 14 + 4 + 51 + (len - 5) * 6, right = 14 + 4 + 726, w = [14, 12].concat(new Array(10).fill(34), [12, 14, 12], new Array(10).fill(34), [12, 14]), last = -99;
+  var g = M.g[src], len = g.ax ? String(g.ax[1]).length : g.len, left = 14 + 4 + 51 + (len - 5) * 6, right = 14 + 4 + 726, last = -99, mid = src === 'eq' || src === 'opt',      // 只有線的圖，點在每格正中間；有灰色範圍的圖，頭尾貼邊
+    w = [14, 12].concat(new Array(10).fill(34), [12, 14, 12], new Array(10).fill(34), [12, 14]).map(function (v) { return v + 0.5; });      // 電腦版每欄會多畫 1 點，取中間
   g.days.forEach(function (d) {
-    var x = left + (right - left) * d[0] / (g.n - 1) - 14, c = 0, at = 0;
+    var x = left + (right - left) * (mid ? (d[0] + 0.5) / g.n : d[0] / (g.n - 1)) - d[1].length * 2.8, c = 0, at = 0;
     if (x - last < 50) return;
     while (c < w.length - 1 && at + w[c] <= x) at += w[c++];
     X.put(r, c + 1, c + 1, new Array(Math.max(0, Math.round((x - at - 3) / 3)) + 1).join(' ') + d[1], {size: 9, color: BD.MUT, v: 'top'});
