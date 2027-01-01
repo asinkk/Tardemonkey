@@ -11,7 +11,7 @@ var BD = {PRE: '新・', DATA: '資料_圖表', VER: 1, W: 27, ROWS: 320,
   COL: {v3: 1, brk: 15, orb: 29, opt: 43, eq: 57},
   HEAD: '#15171a', HMUT: '#a4aab2', BG: '#e9eaec', CARD: '#ffffff', INK: '#17191c', MUT: '#5b6068', LINE: '#dcdee2', TRACK: '#dfe2e6',
   UP: '#c2321f', DN: '#1c7a4f', HUP: '#ff7a66', HDN: '#4fc78d', SL: '#9a6200', WARN: '#fdf0d5', EDIT: '#fff6dd',
-  S: [['v3', 'v3 限時段', '#257de0'], ['v3all', 'v3 不限時段', '#f47230'], ['brk', '30 分K 突破', '#00b894'], ['orb', '當沖', '#6a4ce2']],
+  S: [['v3', 'v3 限時段', '#257de0', '#a8cbf3'], ['v3all', 'v3 不限時段', '#f47230', '#fbc7ab'], ['brk', '30 分K 突破', '#00b894', '#94dfcf'], ['orb', '當沖', '#6a4ce2', '#c3b8f4']],
   SINCE: {v3: '11/9', v3all: '11/9', brk: '12/24', orb: '12/15'}};
 
 var __bdOrigRenderTrades = renderTrades;
@@ -22,7 +22,11 @@ renderTrades = function (d, res, now) {
 };
 
 // 手動重畫全部（版面壞掉、圖被刪掉時用）
-function boardRedraw() { props().deleteProperty('bd_sig'); boardRender(); }
+function boardRedraw() {
+  var lock = LockService.getDocumentLock();
+  lock.waitLock(60000);          // 等自動更新跑完
+  try { props().deleteProperty('bd_sig'); boardRender(); } finally { lock.releaseLock(); }
+}
 function boardRender(now, only) {
   var M = bdModel(now), pages = {all: bdAll, v3: bdV3, brk: bdBrk, orb: bdOrb, opt: bdOpt}, sig = JSON.parse(getProp('bd_sig') || '{}');
   M.gid = {};
@@ -174,13 +178,15 @@ function bdData(M, only) {
   var sd = sheet(BD.DATA, true), q = M.ch.v3, b = M.brk && M.brk.chart, o = M.ch.orb, T = M.orb.today || {}, yr = +M.up.slice(0, 4), G = M.g = {};
   if (sd.getMaxColumns() < 72) sd.insertColumnsAfter(sd.getMaxColumns(), 72 - sd.getMaxColumns());
   if (!sd.isSheetHidden()) sd.hideSheet();
-  function save(k, head, rows, W) {
+  // 第一欄是橫軸：fmt 沒給就是文字，有給就是日期時間（試算表自己標刻度）。整欄沒值的線不能放進圖裡，所以記下哪幾欄有值
+  function save(k, head, rows, W, fmt) {
     var n = rows.length, all = [head].concat(rows), e = head.map(function () { return ''; });
     while (all.length < BD.ROWS) all.push(e);
-    sd.getRange(1, BD.COL[k], BD.ROWS, 1).setNumberFormat('@');
+    sd.getRange(1, BD.COL[k], BD.ROWS, 1).setNumberFormat(fmt || '@');
     sd.getRange(1, BD.COL[k], BD.ROWS, head.length).setValues(all);
-    G[k] = Object.assign({n: n, cols: head.length}, W);
+    G[k] = Object.assign({n: n, has: head.map(function (_, c) { return rows.some(function (r) { return r[c] !== ''; }); })}, W);
   }
+  function ser(s) { return serial(tMk(+s.slice(0, 4), +s.slice(5, 7), +s.slice(8, 10), +s.slice(11, 13), +s.slice(14, 16))); }
   function range(vs) {
     vs = vs.filter(function (v) { return typeof v === 'number'; });
     var lo = Math.min.apply(null, vs), hi = Math.max.apply(null, vs), st = [1, 2, 5, 10, 20, 50, 100, 200, 250, 500, 1000, 2000, 5000].filter(function (s) { return (hi - lo) / s <= 6; })[0] || 1e4;
@@ -189,9 +195,9 @@ function bdData(M, only) {
   // 收盤線＋灰色範圍＋停損停利＋進出場。欄：時間、範圍下緣、範圍、收盤、停損、停利、做多、做空、現在｜（大圖才畫）線1、線2、出場
   var HEAD = ['時間', '下緣', '範圍', '收盤', '停損', '停利', '做多進場', '做空進場', '現在', 'EMA20', 'EMA60', '出場'];
   function price(k, t, c, lo, hi, l1, l2, p) {
-    var n = t.length, rows = t.map(function (s, i) {
-      var day = i && s.slice(0, 10) !== t[i - 1].slice(0, 10) ? +s.slice(5, 7) + '/' + (+s.slice(8, 10)) : '';
-      return [day, lo[i], hi[i] - lo[i], c[i], '', '', '', '', i === n - 1 ? c[i] : '', l1 ? l1[i] : '', l2 ? l2[i] : '', ''];
+    var n = t.length, days = [], rows = t.map(function (s, i) {
+      if (i && s.slice(0, 10) !== t[i - 1].slice(0, 10)) days.push([i, bdMD(s.slice(0, 10))]);
+      return [bdMD(s), lo[i], hi[i] - lo[i], c[i], '', '', '', '', i === n - 1 ? c[i] : '', l1 ? l1[i] : '', l2 ? l2[i] : '', ''];
     }), vs = c.concat(lo, hi);
     function at(s) { var i = n - 1; while (i >= 0 && t[i] > s) i--; return i; }
     M.tr.filter(function (z) { return z.k === k && z.t0 >= t[0]; }).forEach(function (z) {
@@ -201,10 +207,11 @@ function bdData(M, only) {
     if (p) {
       var tr = M.tr.filter(function (z) { return z.k === k && z.open; })[0], from = tr ? Math.max(0, at(tr.t0)) : 0;
       if (n - from < 6) from = Math.max(0, n - 6);          // 剛進場也看得到線
-      for (var i = from; i < n; i++) { rows[i][4] = p.stop; if (p.target) rows[i][5] = p.target; }
+      for (var i = from; i < n; i++) if ((n - 1 - i) % 4 < 3) { rows[i][4] = p.stop; if (p.target) rows[i][5] = p.target; }     // 每 4 格空 1 格＝虛線
       vs = vs.concat([p.stop], p.target ? [p.target] : []);
     }
-    save(k, HEAD, rows, {ax: range(vs)});
+    for (var e = 0; e < 2; e++) rows.push(HEAD.map(function () { return ''; }));     // 右邊留一點空
+    save(k, HEAD, rows, {ax: range(vs), days: days});
   }
   if (!only) {
     if (q) price('v3', q.t, q.c, q.lo, q.hi, q.E20, q.E60, M.pos.v3 || M.pos.v3all);
@@ -212,19 +219,19 @@ function bdData(M, only) {
     if (o && o.c.length && T.hi) {
       var at = function (s) { return o.t.indexOf(s); }, i0 = T.entry ? Math.max(0, at(T.entry_t)) : -1, j0 = T.exit_t ? at(T.exit_t) : -1, rows = [];
       for (var i = 0; i < 300; i++) {
-        var m = 525 + i, h = m % 60 === 0 ? m / 60 + ':00' : '', on = T.state === 'open' && i >= i0;
-        rows.push([h, T.lo, T.hi - T.lo, i < o.c.length ? o.c[i] : '', on ? T.stop : '', on ? T.target : '', i === i0 && T.side > 0 ? T.entry : '', i === i0 && T.side < 0 ? T.entry : '',
-                   i === o.c.length - 1 ? o.c[i] : '', T.hi, T.lo, i === j0 ? T.exit : '']);
+        var on = T.state === 'open' && i >= i0 && i % 10 < 7, dash = i % 10 < 7;
+        rows.push([(525 + i) / 1440, T.lo, T.hi - T.lo, i < o.c.length ? o.c[i] : '', on ? T.stop : '', on ? T.target : '', i === i0 && T.side > 0 ? T.entry : '', i === i0 && T.side < 0 ? T.entry : '',
+                   i === o.c.length - 1 ? o.c[i] : '', dash ? T.hi : '', dash ? T.lo : '', i === j0 ? T.exit : '']);
       }
-      save('orb', HEAD.slice(0, 9).concat(['區間高', '區間低', '出場']), rows, {ax: range(o.c.concat([T.hi, T.lo], T.state === 'open' ? [T.stop, T.target] : []))});
+      save('orb', HEAD.slice(0, 9).concat(['區間高', '區間低', '出場']), rows, {ax: range(o.c.concat([T.hi, T.lo], T.state === 'open' ? [T.stop, T.target] : []))}, 'h:mm');
     }
     var c = M.prem === 30 ? M.ch.opt : M.ch.optP, x = M.opt;
     if (c && x && c.id === x.id && c.k === x.strike + x.cp && c.c.length > 1) {
       var ms = [3, 5, 10].filter(function (m) { return m === 3 || x.peak >= x.entry * m * 0.6; });
       save('opt', ['時間', '權利金', '成本', '3 倍', '5 倍', '10 倍', '現在'], c.t.map(function (s, i) {
-        var d = i === 0 || s.slice(0, 10) !== c.t[i - 1].slice(0, 10) ? +s.slice(5, 7) + '/' + (+s.slice(8, 10)) : '';
-        return [d, c.c[i], x.entry].concat([3, 5, 10].map(function (m) { return ms.indexOf(m) >= 0 ? x.entry * m : ''; }), [i === c.c.length - 1 ? c.c[i] : '']);
-      }), {ax: [0, range([0, x.peak].concat(ms.map(function (m) { return x.entry * m; })))[1]]});
+        var on = i % 4 < 3;
+        return [ser(s), c.c[i], on ? x.entry : ''].concat([3, 5, 10].map(function (m) { return on && ms.indexOf(m) >= 0 ? x.entry * m : ''; }), [i === c.c.length - 1 ? c.c[i] : '']);
+      }), {ax: [0, range([0, x.peak].concat(ms.map(function (m) { return x.entry * m; })))[1]]}, 'm/d h:mm');
     }
   }
   // 累計損益：每天收盤後的累計，前測實線、回測虛線（兩組欄位）
@@ -232,10 +239,9 @@ function bdData(M, only) {
   M.Z = BD.S.map(function (s) { var z = bdSum(M, s[0], r); z.s = s; return z; });
   for (var d = d0; d <= d1; d += step) days.push(d);
   if (days[days.length - 1] !== d1) days.push(d1);
-  var every = Math.max(1, Math.ceil(days.length / 8));
   var prevF = {};
   save('eq', ['日期'].concat(BD.S.map(function (s) { return s[1]; }), BD.S.map(function (s) { return s[1] + '（回測）'; })), days.map(function (d, i) {
-    var iso = dFmt(d), lab = i && (days.length - 1 - i) % every === 0 ? +iso.slice(5, 7) + '/' + (+iso.slice(8, 10)) : '', fw = [], bt = [];
+    var iso = dFmt(d), fw = [], bt = [];
     M.Z.forEach(function (z) {
       if (!z.l.length) { fw.push(''); bt.push(''); return; }
       var v = 0, f = z.l[0].fw, k = z.s[0];
@@ -243,8 +249,8 @@ function bdData(M, only) {
       fw.push(f ? v : ''); bt.push(!f || (i && !prevF[k]) ? v : '');      // 換成前測的第一天兩條都有值，線才接得起來
       prevF[k] = f;
     });
-    return [lab].concat(fw, bt);
-  }));
+    return [serial(d * 1440)].concat(fw, bt);
+  }), {}, 'm/d');
 }
 
 // ---------- 排版：整頁先排成陣列再一次寫入；合併、列高、框線、圖只有變了才重設（平常更新畫面不會閃） ----------
@@ -353,12 +359,12 @@ function bdCharts(M, sh, key, list, sig, day) {
   list.forEach(function (x, n) {
     var g = M.g && M.g[x.src] || null, name = key + n, old = sig['c_' + name];
     if (!g) return;
-    var opt = bdOptions(M, x, g), now = JSON.stringify([BD.VER, day, x, g.n, g.ax]);
+    var opt = bdOptions(M, x, g), now = JSON.stringify([BD.VER, day, x, g.n, g.ax, opt.cols]);
     used[name] = 1;
     if (old && old[1] === now) return;
     have = have || sh.getCharts();
     var was = old && have.filter(function (c) { return c.getChartId() === old[0]; })[0], b = (was ? was.modify().clearRanges() : sh.newChart());
-    opt.ranges.forEach(function (c) { b = b.addRange(sd.getRange(1, BD.COL[x.src] + c[0], g.n + 1, c[1])); });
+    opt.cols.forEach(function (c) { b = b.addRange(sd.getRange(1, BD.COL[x.src] + c, g.n + 1, 1)); });
     b = b.setChartType(Charts.ChartType.COMBO).setNumHeaders(1).setPosition(x.r, x.c, x.dx, 0).setOption('width', x.w).setOption('height', x.h);
     for (var k in opt.o) b = b.setOption(k, opt.o[k]);
     if (was) sh.updateChart(b.build());
@@ -371,28 +377,33 @@ function bdCharts(M, sh, key, list, sig, day) {
   });
 }
 function bdOptions(M, x, g) {
-  var mini = x.kind === 'mini', line = function (c, w, d) { var o = {type: 'line', color: c, lineWidth: w, pointSize: 0}; if (d) o.lineDashStyle = [4, 4]; return o; };
-  var dot = function (c, s, z) { return {type: 'line', color: c, lineWidth: 0, pointSize: z, pointShape: s}; }, s = {}, rg;
-  if (x.src === 'eq') {
-    rg = [[0, 9]];
-    BD.S.forEach(function (q, i) { s[i] = line(q[2], 2.5); s[i + 4] = line(q[2], 2, true); });
-  } else if (x.src === 'opt') {
-    rg = [[0, 7]];
-    s = {0: line(BD.INK, 2), 1: line(BD.MUT, 1.5, true), 2: line(BD.S[0][2], 1.5, true), 3: line(BD.S[0][2], 1.5, true), 4: line(BD.S[0][2], 1.5, true), 5: dot(BD.INK, 'circle', 8)};
-  } else {
-    rg = [[0, mini || x.src === 'brk' ? 9 : 12]];
-    if (x.src === 'brk' && !mini) rg.push([11, 1]);
-    s = {0: {type: 'area', color: '#ffffff', areaOpacity: 0, lineWidth: 0}, 1: {type: 'area', color: '#c9cdd3', areaOpacity: 0.45, lineWidth: 0}, 2: line(BD.INK, 2), 3: line(BD.SL, 2, true), 4: line(BD.S[0][2], 2, true),
-         5: dot(BD.UP, 'triangle', mini ? 9 : 12), 6: dot(BD.DN, 'triangle', mini ? 9 : 12), 7: dot(BD.INK, 'circle', 8)};
-    if (!mini && x.src === 'v3') { s[8] = line(BD.S[0][2], 1.5); s[9] = line(BD.S[1][2], 1.5); s[10] = dot(BD.MUT, 'circle', 7); }
-    if (!mini && x.src === 'orb') { s[8] = line(BD.UP, 1.5, true); s[9] = line(BD.DN, 1.5, true); s[10] = dot(BD.MUT, 'circle', 7); }
-    if (!mini && x.src === 'brk') s[8] = dot(BD.MUT, 'circle', 7);
+  var mini = x.kind === 'mini', all, cols = [0], ser = {};
+  function line(c, w) { return {type: 'line', color: c, lineWidth: w, pointSize: 0}; }
+  function dot(c, s, z) { return {type: 'line', color: c, lineWidth: 0, pointSize: z, pointShape: s}; }
+  function band(c, o) { return {type: 'area', color: c, areaOpacity: o, lineWidth: 0}; }
+  if (x.src === 'eq') all = BD.S.map(function (q) { return line(q[2], 3); }).concat(BD.S.map(function (q) { return line(q[3], 3); }));
+  else if (x.src === 'opt') all = [line(BD.INK, 2), line(BD.MUT, 2), line(BD.S[0][2], 2), line(BD.S[0][2], 2), line(BD.S[0][2], 2), dot(BD.INK, 'circle', 8)];
+  else {
+    all = [band('#ffffff', 0), band('#c9cdd3', 0.45), line(BD.INK, 2), line(BD.SL, 2), line(BD.S[0][2], 2), dot(BD.UP, 'triangle', mini ? 9 : 12), dot(BD.DN, 'triangle', mini ? 9 : 12), dot(BD.INK, 'circle', 8)];
+    if (!mini) all = all.concat(x.src === 'orb' ? [line(BD.UP, 2), line(BD.DN, 2)] : [line(BD.S[0][2], 2), line(BD.S[1][2], 2)], [dot(BD.MUT, 'circle', 7)]);
   }
+  all.forEach(function (o, i) { if (g.has[i + 1]) { ser[cols.length - 1] = o; cols.push(i + 1); } });
   var tx = {color: BD.MUT, fontSize: 10, fontName: FONT}, ax = {format: '#,##0', textStyle: tx, gridlines: {color: mini ? '#ffffff' : BD.LINE}};
   if (g.ax) ax.viewWindow = {min: g.ax[0], max: g.ax[1]};
   if (mini) ax.textPosition = 'none';
-  return {ranges: rg, o: {isStacked: true, series: s, legend: {position: 'none'}, vAxes: {0: ax}, interpolateNulls: false, backgroundColor: BD.CARD,
-    hAxis: {textStyle: tx, slantedText: false, textPosition: mini ? 'none' : 'out', gridlines: {color: BD.CARD}}}};
+  return {cols: cols, o: {isStacked: true, series: ser, legend: {position: 'none'}, vAxes: {0: ax}, interpolateNulls: false, backgroundColor: {fill: BD.CARD, stroke: BD.CARD, strokeWidth: 0},
+    hAxis: {textStyle: tx, slantedText: false, textPosition: mini || g.days ? 'none' : 'out', gridlines: {color: BD.CARD}}}};
+}
+// 走勢圖的日期標在圖下面那一列（圖自己的標籤會變成直的）：算出那一天在圖上的位置，用空白對齊
+function bdDays(M, X, r, src) {
+  var g = M.g[src], left = 14 + 4 + 51, right = 14 + 4 + 726, w = [14, 12].concat(new Array(10).fill(34), [12, 14, 12], new Array(10).fill(34), [12, 14]), last = -99;
+  (g.days || []).forEach(function (d) {
+    var x = left + (right - left) * d[0] / (g.n - 1) - 14, c = 0, at = 0;
+    if (x - last < 50) return;
+    while (c < w.length - 1 && at + w[c] <= x) at += w[c++];
+    X.put(r, c + 1, c + 1, new Array(Math.max(0, Math.round((x - at - 3) / 3)) + 1).join(' ') + d[1], {size: 9, color: BD.MUT, v: 'top'});
+    last = x;
+  });
 }
 
 // ---------- 五個分頁 ----------
@@ -447,7 +458,7 @@ function bdAll(M, X) {
     sh.getRange(r, 7).setValue(sp[2] ? '指定區間' : '當月');
     sh.getRange(r, 10).setValue(md(sp[0])); sh.getRange(r, 16).setValue(md(sp[1]));
   };
-  X.put(X.card(20), 3, 25, '黃色格子可以改：選「當月」或直接改日期，幾秒後自動重算。依出場日計算' + (Z.some(function (z) { return z.open; }) ? '，還抱著的算到現在' : '') + (Z.some(function (z) { return z.bt; }) ? '，虛線是回測' : ''), {size: 9, color: BD.MUT});
+  X.put(X.card(20), 3, 25, '黃色格子可以改：選「當月」或直接改日期，幾秒後自動重算。依出場日計算' + (Z.some(function (z) { return z.open; }) ? '，還抱著的算到現在' : '') + (Z.some(function (z) { return z.bt; }) ? '，淺色線是回測' : ''), {size: 9, color: BD.MUT});
   X.card(6);
   var s = X.card(4), n = X.card(22), w = X.card(30), k = X.card(18);
   Z.forEach(function (z, i) {
@@ -483,7 +494,10 @@ function bdBig(M, X, title, key, src) {
   X.card(6);
   X.put(X.card(26), 3, 25, title, {size: 13, bold: true});
   X.put(X.card(20), 3, 25, key.reduce(function (a, k) { return a.concat([[k[0] + ' ', k[2]], [k[1] + '　', BD.MUT]]); }, []), {size: 9});
-  if (M.g[src]) X.chart(X.card(330), 2, 744, 328, src, 'big', 4);
+  if (M.g[src]) {
+    X.chart(X.card(330), 2, 744, 328, src, 'big', 4);
+    if (M.g[src].days) bdDays(M, X, X.card(18), src);
+  }
   else X.put(X.card(60), 3, 25, '還沒有走勢資料', {color: BD.MUT, align: 'center'});
   X.card(6);
   X.row(14);
