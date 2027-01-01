@@ -186,7 +186,9 @@ function bdData(M, only) {
   if (!sd.isSheetHidden()) sd.hideSheet();
   // 第一欄是橫軸文字（滑到圖上會顯示）；W.days：標在圖下面的 [第幾格, 文字]
   function save(k, head, rows, W) {
-    var n = rows.length, all = [head].concat(rows), e = head.map(function () { return ''; });
+    var n = rows.length, all = [head].concat(rows), e = head.map(function () { return ''; }), off = W.ax ? 2 * W.ax[0] - W.ax[1] : 0;
+    // 整欄空白的線會被試算表略過，後面的線就全部套錯顏色，所以在第一格放一個落在圖外的數字
+    for (var c = 1; c < head.length; c++) if (!rows.some(function (x) { return x[c] !== ''; })) rows[0][c] = off;
     while (all.length < BD.ROWS) all.push(e);
     sd.getRange(1, BD.COL[k], BD.ROWS, 1).setNumberFormat('@');
     sd.getRange(1, BD.COL[k], BD.ROWS, head.length).setValues(all);
@@ -370,18 +372,13 @@ function bdCharts(M, sh, key, list, sig) {
     delete sig[name];
     have = have || sh.getCharts();
     have.forEach(function (c) { var i = c.getContainerInfo(); if (i.getAnchorRow() === x.r && i.getAnchorColumn() === x.c) sh.removeChart(c); });
-    var opt = bdOptions(x, g), rows = opt.n + 1, col = BD.COL[x.src], fill = [];
-    // 整欄空白的線，建圖時會被試算表略過，所以先放一個數字再清掉
-    var v = sd.getRange(2, col, rows - 1, opt.s.length + 1).getValues();
-    for (var c = 1; c <= opt.s.length; c++) if (!v.some(function (r) { return r[c] !== ''; })) { sd.getRange(2, col + c).setValue(g.ax ? g.ax[0] : 0); fill.push(c); }
-    SpreadsheetApp.flush();
+    var opt = bdOptions(x, g), rows = opt.n + 1, col = BD.COL[x.src];
     var b = sh.newChart().addRange(sd.getRange(1, col, rows, opt.s.length + 1)).setChartType(Charts.ChartType.COMBO).setNumHeaders(1)
       .setPosition(x.r, x.c, x.dx, 0).setOption('width', x.w).setOption('height', x.h);
     for (var k in opt.o) b = b.setOption(k, opt.o[k]);
     var ids = sh.getCharts().map(function (c) { return c.getChartId(); });
     sh.insertChart(b.build());
     SpreadsheetApp.flush();
-    fill.forEach(function (c) { sd.getRange(2, col + c).setValue(''); });
     sh.getCharts().forEach(function (c) { if (ids.indexOf(c.getChartId()) < 0) { sig[name] = [c.getChartId(), now]; made.push(c.getChartId()); } });
   });
   if (made.length) try {
