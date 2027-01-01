@@ -2,7 +2,8 @@
 // 視覺化儀表板（2027-01-01 加）：把網頁「即時訊號」的儀表板搬進試算表，分成
 //   總覽／v3／30分K／當沖／週選 五個分頁，版面、顏色、用字跟 docs/dash.js 一致。
 // 資料全部讀前面幾支程式存好的隱藏分頁（資料_儀表板、資料_30分、資料_當沖、資料_週選），不抓網路、不重算。
-// 走勢圖的資料放在隱藏的「資料_圖表」，圖只在座標範圍或筆數變了才重設，平常更新只換數字。
+// 走勢圖的資料放在隱藏的「資料_圖表」，圖只在座標範圍變了才重建，平常更新只換數字。
+// 圖的外框只有 Sheets API 能拿掉，所以專案要加「服務 → Google Sheets API」（沒加也能跑，只是圖多一圈灰框）。
 // 這個檔案要排在最後（dash.gs 後面）。任何錯誤只記在紀錄，不影響原本更新。
 // ======================================================================
 var BD = {PRE: '新・', DATA: '資料_圖表', VER: 1, W: 27, ROWS: 320,
@@ -173,20 +174,20 @@ function bdSpan(M) {
   return [a < f ? f : a > z ? z : a, b > z ? z : b < f ? f : b, true];
 }
 
+function bdTicks(t) { var o = []; t.forEach(function (s, i) { if (i && s.slice(0, 10) !== t[i - 1].slice(0, 10)) o.push([i, bdMD(s.slice(0, 10))]); }); return o; }
 // ---------- 走勢圖資料：全部寫進隱藏的「資料_圖表」，每張圖 14 欄 ----------
 function bdData(M, only) {
   var sd = sheet(BD.DATA, true), q = M.ch.v3, b = M.brk && M.brk.chart, o = M.ch.orb, T = M.orb.today || {}, yr = +M.up.slice(0, 4), G = M.g = {};
   if (sd.getMaxColumns() < 72) sd.insertColumnsAfter(sd.getMaxColumns(), 72 - sd.getMaxColumns());
   if (!sd.isSheetHidden()) sd.hideSheet();
-  // 第一欄是橫軸：fmt 沒給就是文字，有給就是日期時間（試算表自己標刻度）。整欄沒值的線不能放進圖裡，所以記下哪幾欄有值
-  function save(k, head, rows, W, fmt) {
+  // 第一欄是橫軸文字（滑到圖上會顯示）；W.days：標在圖下面的 [第幾格, 文字]
+  function save(k, head, rows, W) {
     var n = rows.length, all = [head].concat(rows), e = head.map(function () { return ''; });
     while (all.length < BD.ROWS) all.push(e);
-    sd.getRange(1, BD.COL[k], BD.ROWS, 1).setNumberFormat(fmt || '@');
+    sd.getRange(1, BD.COL[k], BD.ROWS, 1).setNumberFormat('@');
     sd.getRange(1, BD.COL[k], BD.ROWS, head.length).setValues(all);
-    G[k] = Object.assign({n: n, has: head.map(function (_, c) { return rows.some(function (r) { return r[c] !== ''; }); })}, W);
+    G[k] = Object.assign({n: n}, W);
   }
-  function ser(s) { return serial(tMk(+s.slice(0, 4), +s.slice(5, 7), +s.slice(8, 10), +s.slice(11, 13), +s.slice(14, 16))); }
   function range(vs) {
     vs = vs.filter(function (v) { return typeof v === 'number'; });
     var lo = Math.min.apply(null, vs), hi = Math.max.apply(null, vs), st = [1, 2, 5, 10, 20, 50, 100, 200, 250, 500, 1000, 2000, 5000].filter(function (s) { return (hi - lo) / s <= 6; })[0] || 1e4;
@@ -195,8 +196,7 @@ function bdData(M, only) {
   // 收盤線＋灰色範圍＋停損停利＋進出場。欄：時間、範圍下緣、範圍、收盤、停損、停利、做多、做空、現在｜（大圖才畫）線1、線2、出場
   var HEAD = ['時間', '下緣', '範圍', '收盤', '停損', '停利', '做多進場', '做空進場', '現在', 'EMA20', 'EMA60', '出場'];
   function price(k, t, c, lo, hi, l1, l2, p) {
-    var n = t.length, days = [], rows = t.map(function (s, i) {
-      if (i && s.slice(0, 10) !== t[i - 1].slice(0, 10)) days.push([i, bdMD(s.slice(0, 10))]);
+    var n = t.length, days = bdTicks(t), rows = t.map(function (s, i) {
       return [bdMD(s), lo[i], hi[i] - lo[i], c[i], '', '', '', '', i === n - 1 ? c[i] : '', l1 ? l1[i] : '', l2 ? l2[i] : '', ''];
     }), vs = c.concat(lo, hi);
     function at(s) { var i = n - 1; while (i >= 0 && t[i] > s) i--; return i; }
@@ -220,18 +220,18 @@ function bdData(M, only) {
       var at = function (s) { return o.t.indexOf(s); }, i0 = T.entry ? Math.max(0, at(T.entry_t)) : -1, j0 = T.exit_t ? at(T.exit_t) : -1, rows = [];
       for (var i = 0; i < 300; i++) {
         var on = T.state === 'open' && i >= i0 && i % 10 < 7, dash = i % 10 < 7;
-        rows.push([(525 + i) / 1440, T.lo, T.hi - T.lo, i < o.c.length ? o.c[i] : '', on ? T.stop : '', on ? T.target : '', i === i0 && T.side > 0 ? T.entry : '', i === i0 && T.side < 0 ? T.entry : '',
+        rows.push([Math.floor((525 + i) / 60) + ':' + p2((525 + i) % 60), T.lo, T.hi - T.lo, i < o.c.length ? o.c[i] : '', on ? T.stop : '', on ? T.target : '', i === i0 && T.side > 0 ? T.entry : '', i === i0 && T.side < 0 ? T.entry : '',
                    i === o.c.length - 1 ? o.c[i] : '', dash ? T.hi : '', dash ? T.lo : '', i === j0 ? T.exit : '']);
       }
-      save('orb', HEAD.slice(0, 9).concat(['區間高', '區間低', '出場']), rows, {ax: range(o.c.concat([T.hi, T.lo], T.state === 'open' ? [T.stop, T.target] : []))}, 'h:mm');
+      save('orb', HEAD.slice(0, 9).concat(['區間高', '區間低', '出場']), rows, {ax: range(o.c.concat([T.hi, T.lo], T.state === 'open' ? [T.stop, T.target] : [])), days: [9, 10, 11, 12, 13].map(function (h) { return [h * 60 - 525, h + ':00']; })});
     }
     var c = M.prem === 30 ? M.ch.opt : M.ch.optP, x = M.opt;
     if (c && x && c.id === x.id && c.k === x.strike + x.cp && c.c.length > 1) {
       var ms = [3, 5, 10].filter(function (m) { return m === 3 || x.peak >= x.entry * m * 0.6; });
       save('opt', ['時間', '權利金', '成本', '3 倍', '5 倍', '10 倍', '現在'], c.t.map(function (s, i) {
         var on = i % 4 < 3;
-        return [ser(s), c.c[i], on ? x.entry : ''].concat([3, 5, 10].map(function (m) { return on && ms.indexOf(m) >= 0 ? x.entry * m : ''; }), [i === c.c.length - 1 ? c.c[i] : '']);
-      }), {ax: [0, range([0, x.peak].concat(ms.map(function (m) { return x.entry * m; })))[1]]}, 'm/d h:mm');
+        return [bdMD(s), c.c[i], on ? x.entry : ''].concat([3, 5, 10].map(function (m) { return on && ms.indexOf(m) >= 0 ? x.entry * m : ''; }), [i === c.c.length - 1 ? c.c[i] : '']);
+      }), {ax: [0, range([0, x.peak].concat(ms.map(function (m) { return x.entry * m; })))[1]], days: [[0, bdMD(c.t[0].slice(0, 10))]].concat(bdTicks(c.t))});
     }
   }
   // 累計損益：每天收盤後的累計，前測實線、回測虛線（兩組欄位）
@@ -239,7 +239,8 @@ function bdData(M, only) {
   M.Z = BD.S.map(function (s) { var z = bdSum(M, s[0], r); z.s = s; return z; });
   for (var d = d0; d <= d1; d += step) days.push(d);
   if (days[days.length - 1] !== d1) days.push(d1);
-  var prevF = {};
+  var prevF = {}, lab = [], every = Math.max(1, Math.ceil((days.length - 1) / 8)), top = 0, low = 0;
+  for (d = days.length - 1; d > 0; d -= every) lab.unshift([d, bdMD(dFmt(days[d]))]);
   save('eq', ['日期'].concat(BD.S.map(function (s) { return s[1]; }), BD.S.map(function (s) { return s[1] + '（回測）'; })), days.map(function (d, i) {
     var iso = dFmt(d), fw = [], bt = [];
     M.Z.forEach(function (z) {
@@ -247,10 +248,10 @@ function bdData(M, only) {
       var v = 0, f = z.l[0].fw, k = z.s[0];
       z.l.forEach(function (t) { if ((t.t1 || M.up).slice(0, 10) <= iso) { v += t.twd; f = t.fw; } });
       fw.push(f ? v : ''); bt.push(!f || (i && !prevF[k]) ? v : '');      // 換成前測的第一天兩條都有值，線才接得起來
-      prevF[k] = f;
+      prevF[k] = f; top = Math.max(top, v); low = Math.min(low, v);
     });
-    return [serial(d * 1440)].concat(fw, bt);
-  }), {}, 'm/d');
+    return [bdMD(iso)].concat(fw, bt);
+  }), {days: lab, len: Math.max(String(Math.round(top)).length, String(Math.round(low)).length)});
 }
 
 // ---------- 排版：整頁先排成陣列再一次寫入；合併、列高、框線、圖只有變了才重設（平常更新畫面不會閃） ----------
@@ -354,50 +355,56 @@ function bdPage(M, key) {
 }
 
 // ---------- 圖 ----------
+// 圖的設定固定，資料變了自己會跟著動；只有縱軸範圍變了才刪掉重建（試算表的 modify 會弄丟線和外框設定）
 function bdCharts(M, sh, key, list, sig) {
-  var sd = sheet(BD.DATA, true), have = null;
-  if (!list.some(function (_, n) { return sig['c_' + key + n]; })) sh.getCharts().forEach(function (c) { sh.removeChart(c); });
+  var sd = sheet(BD.DATA, true), have = null, made = [];
   list.forEach(function (x, n) {
-    var g = M.g && M.g[x.src] || null, name = key + n, old = sig['c_' + name];
+    var g = M.g && M.g[x.src] || null, name = 'c_' + key + n;
     if (!g) return;
-    var opt = bdOptions(M, x, g), now = JSON.stringify([BD.VER, x, g.n, g.ax, opt.cols]);
-    if (old && old[1] === now) return;
+    var now = JSON.stringify([BD.VER, x, g.ax]);
+    if (sig[name] && sig[name][1] === now) return;
+    delete sig[name];
     have = have || sh.getCharts();
-    var was = old && have.filter(function (c) { return c.getChartId() === old[0]; })[0], b = (was ? was.modify().clearRanges() : sh.newChart());
-    opt.cols.forEach(function (c) { b = b.addRange(sd.getRange(1, BD.COL[x.src] + c, g.n + 1, 1)); });
-    b = b.setChartType(Charts.ChartType.COMBO).setNumHeaders(1).setPosition(x.r, x.c, x.dx, 0).setOption('width', x.w).setOption('height', x.h);
+    have.forEach(function (c) { var i = c.getContainerInfo(); if (i.getAnchorRow() === x.r && i.getAnchorColumn() === x.c) sh.removeChart(c); });
+    var opt = bdOptions(x, g), rows = opt.n + 1, col = BD.COL[x.src], fill = [];
+    // 整欄空白的線，建圖時會被試算表略過，所以先放一個數字再清掉
+    var v = sd.getRange(2, col, rows - 1, opt.s.length + 1).getValues();
+    for (var c = 1; c <= opt.s.length; c++) if (!v.some(function (r) { return r[c] !== ''; })) { sd.getRange(2, col + c).setValue(g.ax ? g.ax[0] : 0); fill.push(c); }
+    SpreadsheetApp.flush();
+    var b = sh.newChart().addRange(sd.getRange(1, col, rows, opt.s.length + 1)).setChartType(Charts.ChartType.COMBO).setNumHeaders(1)
+      .setPosition(x.r, x.c, x.dx, 0).setOption('width', x.w).setOption('height', x.h);
     for (var k in opt.o) b = b.setOption(k, opt.o[k]);
-    if (was) sh.updateChart(b.build());
-    else {
-      var ids = have.map(function (c) { return c.getChartId(); });
-      sh.insertChart(b.build()); have = sh.getCharts();
-      was = have.filter(function (c) { return ids.indexOf(c.getChartId()) < 0; })[0];
-    }
-    sig['c_' + name] = [was.getChartId(), now];
+    var ids = sh.getCharts().map(function (c) { return c.getChartId(); });
+    sh.insertChart(b.build());
+    SpreadsheetApp.flush();
+    fill.forEach(function (c) { sd.getRange(2, col + c).setValue(''); });
+    sh.getCharts().forEach(function (c) { if (ids.indexOf(c.getChartId()) < 0) { sig[name] = [c.getChartId(), now]; made.push(c.getChartId()); } });
   });
+  if (made.length) try {
+    Sheets.Spreadsheets.batchUpdate({requests: made.map(function (id) { return {updateEmbeddedObjectBorder: {objectId: id, border: {colorStyle: {rgbColor: {red: 1, green: 1, blue: 1}}}, fields: 'colorStyle'}}; })}, SpreadsheetApp.getActive().getId());
+  } catch (e) { console.log('圖的外框沒拿掉：' + e.message); }
 }
-function bdOptions(M, x, g) {
-  var mini = x.kind === 'mini', all, cols = [0], ser = {};
+function bdOptions(x, g) {
+  var mini = x.kind === 'mini', all, blue = BD.S[0][2], n = {v3: 122, brk: 122, orb: 300}[x.src] || BD.ROWS - 1;      // 後面空白的列試算表會自己略過
   function line(c, w) { return {type: 'line', color: c, lineWidth: w, pointSize: 0}; }
   function dot(c, s, z) { return {type: 'line', color: c, lineWidth: 0, pointSize: z, pointShape: s}; }
   function band(c, o) { return {type: 'area', color: c, areaOpacity: o, lineWidth: 0}; }
   if (x.src === 'eq') all = BD.S.map(function (q) { return line(q[2], 3); }).concat(BD.S.map(function (q) { return line(q[3], 3); }));
-  else if (x.src === 'opt') all = [line(BD.INK, 2), line(BD.MUT, 2), line(BD.S[0][2], 2), line(BD.S[0][2], 2), line(BD.S[0][2], 2), dot(BD.INK, 'circle', 8)];
+  else if (x.src === 'opt') all = [line(BD.INK, 2), line(BD.MUT, 2), line(blue, 2), line(blue, 2), line(blue, 2), dot(BD.INK, 'circle', 8)];
   else {
-    all = [band('#ffffff', 0), band('#c9cdd3', 0.45), line(BD.INK, 2), line(BD.SL, 2), line(BD.S[0][2], 2), dot(BD.UP, 'triangle', mini ? 9 : 12), dot(BD.DN, 'triangle', mini ? 9 : 12), dot(BD.INK, 'circle', 8)];
-    if (!mini) all = all.concat(x.src === 'orb' ? [line(BD.UP, 2), line(BD.DN, 2)] : [line(BD.S[0][2], 2), line(BD.S[1][2], 2)], [dot(BD.MUT, 'circle', 7)]);
+    all = [band('#ffffff', 0), band('#c9cdd3', 0.45), line(BD.INK, 2), line(BD.SL, 2), line(blue, 2), dot(BD.UP, 'triangle', mini ? 9 : 12), dot(BD.DN, 'triangle', mini ? 9 : 12), dot(BD.INK, 'circle', 8)];
+    if (!mini) all = all.concat(x.src === 'orb' ? [line(BD.UP, 2), line(BD.DN, 2)] : [line(blue, 2), line(BD.S[1][2], 2)], [dot(BD.MUT, 'circle', 7)]);
   }
-  all.forEach(function (o, i) { if (g.has[i + 1]) { ser[cols.length - 1] = o; cols.push(i + 1); } });
   var tx = {color: BD.MUT, fontSize: 10, fontName: FONT}, ax = {format: '#,##0', textStyle: tx, gridlines: {color: mini ? '#ffffff' : BD.LINE}};
   if (g.ax) ax.viewWindow = {min: g.ax[0], max: g.ax[1]};
   if (mini) ax.textPosition = 'none';
-  return {cols: cols, o: {isStacked: true, series: ser, legend: {position: 'none'}, vAxes: {0: ax}, interpolateNulls: false, backgroundColor: {fill: BD.CARD, stroke: BD.CARD, strokeWidth: 0},
-    hAxis: {textStyle: tx, slantedText: false, textPosition: mini || g.days ? 'none' : 'out', gridlines: {color: BD.CARD}}}};
+  return {n: n, s: all, o: {isStacked: true, series: Object.assign({}, all), legend: {position: 'none'}, vAxes: {0: ax}, interpolateNulls: false, backgroundColor: BD.CARD,
+    hAxis: {textPosition: 'none', gridlines: {color: BD.CARD}}}};
 }
 // 走勢圖的日期標在圖下面那一列（圖自己的標籤會變成直的）：算出那一天在圖上的位置，用空白對齊
 function bdDays(M, X, r, src) {
-  var g = M.g[src], left = 14 + 4 + 51, right = 14 + 4 + 726, w = [14, 12].concat(new Array(10).fill(34), [12, 14, 12], new Array(10).fill(34), [12, 14]), last = -99;
-  (g.days || []).forEach(function (d) {
+  var g = M.g[src], len = g.ax ? String(g.ax[1]).length : g.len, left = 14 + 4 + 51 + (len - 5) * 6, right = 14 + 4 + 726, w = [14, 12].concat(new Array(10).fill(34), [12, 14, 12], new Array(10).fill(34), [12, 14]), last = -99;
+  g.days.forEach(function (d) {
     var x = left + (right - left) * d[0] / (g.n - 1) - 14, c = 0, at = 0;
     if (x - last < 50) return;
     while (c < w.length - 1 && at + w[c] <= x) at += w[c++];
@@ -407,16 +414,17 @@ function bdDays(M, X, r, src) {
 }
 
 // ---------- 五個分頁 ----------
+// 提醒與大標不管幾則都只佔一列（換行、調列高），下面的圖才不用跟著搬
 function bdAlertRows(M, X, ks) {
-  var a = bdAlerts(M, ks);
-  a.forEach(function (t) { var r = X.row(t.length > 52 ? 42 : 26); X.fill(r, 2, 26, BD.WARN); X.put(r, 3, 25, '⚠ ' + t, {bg: BD.WARN, color: BD.SL, bold: true, wrap: true}); });
-  if (a.length) X.row(10);
+  var a = bdAlerts(M, ks).map(function (t) { return '⚠ ' + t; }), n = a.reduce(function (c, t) { return c + Math.ceil(t.length / 54); }, 0), r = X.row(a.length ? 12 + n * 18 : 4);
+  if (a.length) X.fill(r, 2, 26, BD.WARN);
+  X.put(r, 3, 25, a.join('\n'), {color: BD.SL, bold: true, wrap: true});
+  X.row(a.length ? 12 : 2);
 }
 function bdAll(M, X) {
   X.row(12);
   var hold = BD.S.filter(function (s) { return M.pos[s[0]]; });
-  if (hold.length) hold.forEach(function (s) { X.put(X.row(32), 3, 25, [[s[1]]].concat(bdInfo(M, s[0]).h), {size: 17, bold: true}); });
-  else X.put(X.row(32), 3, 25, '目前全部空手', {size: 17, bold: true});
+  X.put(X.row(32 * Math.max(1, hold.length)), 3, 25, hold.length ? hold.reduce(function (a, s, i) { return a.concat([[(i ? '\n' : '') + s[1]]], bdInfo(M, s[0]).h); }, []) : '目前全部空手', {size: 17, bold: true, wrap: true});
   X.put(X.row(20), 3, 25, hold.length && hold.length < 4 ? '其他期貨策略都空手' : '', {size: 9, color: BD.MUT});
   X.row(8);
   bdAlertRows(M, X, ['v3', 'v3all', 'brk']);
@@ -470,6 +478,7 @@ function bdAll(M, X) {
   });
   X.card(6);
   X.chart(X.card(270), 2, 744, 268, 'eq', 'big', 4);
+  bdDays(M, X, X.card(18), 'eq');
   X.card(8);
   X.row(10);
   X.put(X.row(20), 3, 25, '1 口微台、每點 10 元，金額已扣手續費。盤中約每 15 分鐘更新一次。', {size: 9, color: BD.MUT});
@@ -496,7 +505,7 @@ function bdBig(M, X, title, key, src) {
   X.put(X.card(20), 3, 25, key.reduce(function (a, k) { return a.concat([[k[0] + ' ', k[2]], [k[1] + '　', BD.MUT]]); }, []), {size: 9});
   if (M.g[src]) {
     X.chart(X.card(330), 2, 744, 328, src, 'big', 4);
-    if (M.g[src].days) bdDays(M, X, X.card(18), src);
+    bdDays(M, X, X.card(18), src);
   }
   else X.put(X.card(60), 3, 25, '還沒有走勢資料', {color: BD.MUT, align: 'center'});
   X.card(6);
