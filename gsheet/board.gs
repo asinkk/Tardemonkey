@@ -26,7 +26,11 @@ renderTrades = function (d, res, now) {
 function boardRedraw() {
   var lock = LockService.getDocumentLock();
   lock.waitLock(60000);          // 等自動更新跑完
-  try { props().deleteProperty('bd_sig'); boardRender(); } finally { lock.releaseLock(); }
+  try {
+    props().deleteProperty('bd_sig');
+    BD.TABS.forEach(function (t) { var sh = bdSheet(t[0]); sh.getCharts().forEach(function (c) { sh.removeChart(c); }); });
+    boardRender();
+  } finally { lock.releaseLock(); }
 }
 function boardRender(now, only) {
   var M = bdModel(now), pages = {all: bdAll, v3: bdV3, brk: bdBrk, orb: bdOrb, opt: bdOpt}, sig = JSON.parse(getProp('bd_sig') || '{}');
