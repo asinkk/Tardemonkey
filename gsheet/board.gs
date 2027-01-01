@@ -3,10 +3,10 @@
 //   總覽／v3／30分K／當沖／週選 五個分頁，版面、顏色、用字跟 docs/dash.js 一致。
 // 資料全部讀前面幾支程式存好的隱藏分頁（資料_儀表板、資料_30分、資料_當沖、資料_週選），不抓網路、不重算。
 // 走勢圖的資料放在隱藏的「資料_圖表」，圖只在座標範圍變了才重建，平常更新只換數字。
-// 圖的外框只有 Sheets API 能拿掉，所以專案要加「服務 → Google Sheets API」（沒加也能跑，只是圖多一圈灰框）。
+// 圖的外框只有 Sheets API 能拿掉：專案加了「服務 → Google Sheets API」就會自動去框，沒加只是圖多一圈灰框（目前沒加）。
 // 這個檔案要排在最後（dash.gs 後面）。任何錯誤只記在紀錄，不影響原本更新。
 // ======================================================================
-var BD = {PRE: '新・', DATA: '資料_圖表', VER: 1, W: 27, ROWS: 320,
+var BD = {DATA: '資料_圖表', VER: 1, W: 27, ROWS: 320,
   TABS: [['all', '總覽'], ['v3', 'v3'], ['brk', '30分K'], ['orb', '當沖'], ['opt', '週選']],
   // 每張圖在「資料_圖表」的起始欄
   COL: {v3: 1, brk: 15, orb: 29, opt: 43, eq: 57},
@@ -14,6 +14,10 @@ var BD = {PRE: '新・', DATA: '資料_圖表', VER: 1, W: 27, ROWS: 320,
   UP: '#c2321f', DN: '#1c7a4f', HUP: '#ff7a66', HDN: '#4fc78d', SL: '#9a6200', WARN: '#fdf0d5', EDIT: '#fff6dd',
   S: [['v3', 'v3 限時段', '#257de0', '#a8cbf3'], ['v3all', 'v3 不限時段', '#f47230', '#fbc7ab'], ['brk', '30 分K 突破', '#00b894', '#94dfcf'], ['orb', '當沖', '#6a4ce2', '#c3b8f4']],
   SINCE: {v3: '11/9', v3all: '11/9', brk: '12/24', orb: '12/15'}};
+
+// 這五個分頁取代了 pro.gs「總覽」、brk30.gs「30分突破」、orb.gs「當沖」的舊畫面（舊分頁改名「舊・…」後隱藏）。
+// 那些檔案算資料的部分照舊，只有畫面不再畫。要看回舊畫面：刪掉下面這行，再把舊分頁的名稱改回來。
+renderPro = brkRender = orbRender = function () {};
 
 var __bdOrigRenderTrades = renderTrades;
 renderTrades = function (d, res, now) {
@@ -44,7 +48,7 @@ function boardRender(now, only) {
   setProp('bd_sig', JSON.stringify(sig));
 }
 function bdSheet(k) {
-  var i = BD.TABS.findIndex(function (t) { return t[0] === k; }), ss = SpreadsheetApp.getActive(), name = BD.PRE + BD.TABS[i][1], sh = ss.getSheetByName(name);
+  var i = BD.TABS.findIndex(function (t) { return t[0] === k; }), ss = SpreadsheetApp.getActive(), name = BD.TABS[i][1], sh = ss.getSheetByName(name);
   if (!sh) { sh = ss.insertSheet(name, i); sh.setTabColor(BD.HEAD); }
   return sh;
 }
@@ -53,7 +57,7 @@ function bdSheet(k) {
 function onEdit(e) {
   try {
     var sh = e.range.getSheet(), c = JSON.parse(getProp('bd_ctl') || 'null');
-    if (!c || sh.getName() !== BD.PRE + '總覽' || e.range.getRow() !== c.r) return;
+    if (!c || sh.getName() !== '總覽' || e.range.getRow() !== c.r) return;
     var v = sh.getRange(c.r, 1, 1, BD.W).getValues()[0], g = bdRange(), k = e.range.getColumn();
     var iso = function (x) { return x instanceof Date ? Utilities.formatDate(x, 'Asia/Taipei', 'yyyy-MM-dd') : ''; };
     if (k === c.mode) g.on = v[c.mode - 1] !== '當月';
@@ -381,7 +385,7 @@ function bdCharts(M, sh, key, list, sig) {
     SpreadsheetApp.flush();
     sh.getCharts().forEach(function (c) { if (ids.indexOf(c.getChartId()) < 0) { sig[name] = [c.getChartId(), now]; made.push(c.getChartId()); } });
   });
-  if (made.length) try {
+  if (made.length && typeof Sheets !== 'undefined') try {
     Sheets.Spreadsheets.batchUpdate({requests: made.map(function (id) { return {updateEmbeddedObjectBorder: {objectId: id, border: {colorStyle: {rgbColor: {red: 1, green: 1, blue: 1}}}, fields: 'colorStyle'}}; })}, SpreadsheetApp.getActive().getId());
   } catch (e) { console.log('圖的外框沒拿掉：' + e.message); }
 }
