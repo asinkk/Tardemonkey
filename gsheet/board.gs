@@ -347,20 +347,20 @@ function bdPage(M, key) {
       sh.getRange(x[0], x[1]).setRichTextValue(b.build());
     });
     if (X.after) X.after(sh, fresh);
-    bdCharts(M, sh, key, charts, sig, day);
+    bdCharts(M, sh, key, charts, sig);
     sig[key] = lay;
   };
   return X;
 }
 
 // ---------- 圖 ----------
-function bdCharts(M, sh, key, list, sig, day) {
+function bdCharts(M, sh, key, list, sig) {
   var sd = sheet(BD.DATA, true), have = null;
   if (!list.some(function (_, n) { return sig['c_' + key + n]; })) sh.getCharts().forEach(function (c) { sh.removeChart(c); });
   list.forEach(function (x, n) {
     var g = M.g && M.g[x.src] || null, name = key + n, old = sig['c_' + name];
     if (!g) return;
-    var opt = bdOptions(M, x, g), now = JSON.stringify([BD.VER, day, x, g.n, g.ax, opt.cols]);
+    var opt = bdOptions(M, x, g), now = JSON.stringify([BD.VER, x, g.n, g.ax, opt.cols]);
     if (old && old[1] === now) return;
     have = have || sh.getCharts();
     var was = old && have.filter(function (c) { return c.getChartId() === old[0]; })[0], b = (was ? was.modify().clearRanges() : sh.newChart());
