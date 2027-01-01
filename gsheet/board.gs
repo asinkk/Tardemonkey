@@ -210,7 +210,7 @@ function bdData(M, only) {
       for (var i = from; i < n; i++) if ((n - 1 - i) % 4 < 3) { rows[i][4] = p.stop; if (p.target) rows[i][5] = p.target; }     // 每 4 格空 1 格＝虛線
       vs = vs.concat([p.stop], p.target ? [p.target] : []);
     }
-    for (var e = 0; e < 2; e++) rows.push(HEAD.map(function () { return ''; }));     // 右邊留一點空
+    for (var e = 0; e < 2; e++) rows.push(HEAD.map(function (_, c) { return c ? '' : ' '; }));     // 右邊留一點空
     save(k, HEAD, rows, {ax: range(vs), days: days});
   }
   if (!only) {
@@ -355,12 +355,12 @@ function bdPage(M, key) {
 
 // ---------- 圖 ----------
 function bdCharts(M, sh, key, list, sig, day) {
-  var sd = sheet(BD.DATA, true), have = null, used = {};
+  var sd = sheet(BD.DATA, true), have = null;
+  if (!list.some(function (_, n) { return sig['c_' + key + n]; })) sh.getCharts().forEach(function (c) { sh.removeChart(c); });
   list.forEach(function (x, n) {
     var g = M.g && M.g[x.src] || null, name = key + n, old = sig['c_' + name];
     if (!g) return;
     var opt = bdOptions(M, x, g), now = JSON.stringify([BD.VER, day, x, g.n, g.ax, opt.cols]);
-    used[name] = 1;
     if (old && old[1] === now) return;
     have = have || sh.getCharts();
     var was = old && have.filter(function (c) { return c.getChartId() === old[0]; })[0], b = (was ? was.modify().clearRanges() : sh.newChart());
