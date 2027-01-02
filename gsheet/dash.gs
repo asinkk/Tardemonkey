@@ -16,14 +16,17 @@ renderTrades = function (d, res, now) {
 };
 
 function dashBuild(d, res) {
-  var old = null, opt = null;
+  var old = null, opt = null, optP = null, P = 30;
   try { old = dashLoad(); } catch (e) { }
   try { opt = dashOpt(old && old.charts && old.charts.opt); }
   catch (e) { opt = old && old.charts ? old.charts.opt : null; console.log('儀表板週選走勢失敗：' + e.message); }
+  // 試算表的「週選」分頁照「參數」設定的權利金（60、100）另外存一份；30 點就共用上面那份
+  try { var w = proParams().prem; P = OPT.TARGETS.reduce(function (a, x) { return Math.abs(x - w) < Math.abs(a - w) ? x : a; }, 30); if (P !== DASH.TARGET) optP = dashOpt(old && old.charts && old.charts.optP, P); }
+  catch (e) { optP = old && old.charts ? old.charts.optP : null; console.log('儀表板週選走勢失敗：' + e.message); }
   function strat(s) {      // record.all 跟 forward＋backtest 重複，不存
     return Object.assign({}, s, {record: {forward: s.record.forward, backtest: s.record.backtest, fsum: s.record.fsum, bsum: s.record.bsum}});
   }
-  return {last_price: d.last_price, v3: strat(d.v3), v3all: strat(d.v3all), charts: {v3: dashV3(res), orb: dashOrb(res), opt: opt}};
+  return {last_price: d.last_price, v3: strat(d.v3), v3all: strat(d.v3all), charts: {v3: dashV3(res), orb: dashOrb(res), opt: opt, optP: optP}};
 }
 function dashV3(res) {
   var T = res.hb[0], C = res.hb[4], ind = res.hv.ind, o = {t: [], c: [], E20: [], E60: [], hi: [], lo: []};
@@ -41,8 +44,8 @@ function dashOrb(res) {
   return o;
 }
 // prev：上次存的走勢。同一筆就接著累加；換新的一筆就重新開始
-function dashOpt(prev) {
-  var recs = (optLoad() || []).filter(function (r) { return (r.target || 30) === DASH.TARGET; });
+function dashOpt(prev, target) {
+  var recs = (optLoad() || []).filter(function (r) { return (r.target || 30) === (target || DASH.TARGET); });
   if (!recs.length) return null;
   var r = recs[recs.length - 1], key = r.strike + r.cp, map = {}, now = optNowStr();
   if (prev && prev.id === r.id && prev.k === key) {
